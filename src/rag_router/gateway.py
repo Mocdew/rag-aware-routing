@@ -18,6 +18,20 @@ class MissingAPIKeyError(RuntimeError):
     """Raised when live generation is requested without a configured API key."""
 
 
+class DailyQuotaExceededError(RuntimeError):
+    """Raised when a provider's per-day quota is used up, so short backoff cannot help."""
+
+    def __init__(self, model: str) -> None:
+        super().__init__(f"Daily request or token quota used up for {model}.")
+        self.model = model
+
+
+def _is_daily_limit(exc: Exception) -> bool:
+    """Tell Groq's per-day (RPD/TPD) 429s apart from per-minute (RPM/TPM) ones."""
+    text = str(exc).lower()
+    return "per day" in text or "(rpd)" in text or "(tpd)" in text
+
+
 def _estimate_tokens(text: str) -> int:
     """Fast deterministic token approximation (~4 chars/token) used only in dry-run mode."""
     return max(1, round(len(text) / 4.0))
@@ -44,6 +58,7 @@ class TieredGateway:
         system_prompt: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
+        response_format: dict[str, Any] | None = None,
         log_cost: bool = True,
         query_for_log: str = "",
         router_name: str = "manual",
@@ -66,6 +81,7 @@ class TieredGateway:
                 spec=spec,
                 max_tokens=max_tokens,
                 temperature=temperature,
+                response_format=response_format,
             )
 
         if log_cost:
@@ -115,7 +131,9 @@ class TieredGateway:
         for attempt in range(max_retries + 1):
             try:
                 return litellm.completion(**kwargs)
-            except litellm.RateLimitError:
+            except litellm.RateLimitError as exc:
+                if _is_daily_limit(exc):
+                    raise DailyQuotaExceededError(str(kwargs["model"])) from exc
                 if attempt >= max_retries:
                     raise
                 sleep_s = base_delay * (2**attempt)
@@ -131,6 +149,7 @@ class TieredGateway:
         spec: TierSpec,
         max_tokens: int | None,
         temperature: float | None,
+        response_format: dict[str, Any] | None = None,
     ) -> GenerationResult:
         messages: list[dict[str, str]] = []
         if system_prompt:
@@ -143,6 +162,8 @@ class TieredGateway:
             "max_tokens": max_tokens if max_tokens is not None else spec.max_tokens,
             "temperature": temperature if temperature is not None else spec.temperature,
         }
+        if response_format is not None:
+            kwargs["response_format"] = response_format
         self._configure_provider_auth(spec.model, kwargs)
 
         t0 = time.perf_counter()
@@ -179,6 +200,7 @@ class TieredGateway:
             latency_ms=latency_ms,
             dry_run=False,
             cost_source=cost_source,
+            finish_reason=getattr(response.choices[0], "finish_reason", None),
         )
 
     @staticmethod

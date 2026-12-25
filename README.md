@@ -66,7 +66,18 @@ uv run rag-router query "During a regional outage on a strict-residency Enterpri
 uv run rag-router stats
 ```
 
-### 4. Launch the Benchmark UI & Live Gateway Playground
+### 4. Benchmark and learned routers (Week 2)
+```bash
+uv run rag-router build-dataset        # compile corpus + 387 queries (offline)
+uv run rag-router label --limit 30     # pilot: answer with all 3 tiers, score, assign oracle tiers
+uv run rag-router label --wait         # label everything, waiting whenever the daily quota runs out
+uv run rag-router train                # train routers v2 and v3 on the training split
+uv run rag-router evaluate             # compare 7 policies on the held-out split (0 API calls)
+uv run rag-router query "What is the Pro plan rate limit?" --router v3
+```
+Add `--dry-run` to `label`, `train` and `evaluate` to run the whole flow offline with simulated answers. Simulated outputs are stored separately and marked as such.
+
+### 5. Launch the Benchmark UI & Live Gateway Playground
 ```bash
 # Terminal 1 — Start the local FastAPI gateway (http://127.0.0.1:8000)
 uv run rag-router serve
@@ -78,11 +89,44 @@ npm run dev
 ```
 Benchmark results on the site come only from `data/benchmark/results/report.json`, written by `rag-router evaluate` (Week 2). Until that file exists the site says there are no results; simulated reports are rejected.
 
-### 5. Run tests & linter
+### 6. Run tests & linter
 ```bash
 uv run pytest
 uv run ruff check .
 ```
+
+## Benchmark
+
+| Bucket | Queries | Contents |
+| :--- | ---: | :--- |
+| Easy | 108 | 30 chitchat, 78 single-fact lookups |
+| Medium | 126 | Single-document conditions, numbers and exceptions |
+| Hard | 153 | 48 multi-document, 19 calculation, 56 HotpotQA, 30 unanswerable |
+
+- **Corpus:** 34 fictional NexusCloud documents plus every gold and distractor passage from the 56 HotpotQA items (585 documents in total). The NexusCloud documents, questions and reference answers were written by an AI assistant.
+- **Split:** 70/30, stratified by query kind. Single-document questions about the same passage, and multi-document questions about the same set of documents, stay on one side.
+- **Scoring:** rules settle clear cases (required facts and figures, yes/no answers, clean abstentions). One blind `TOP`-tier judge call scores the remaining answers to a query together. Quality is the lower of correctness and faithfulness, minus 0.1 for a missing citation; 0.8 or more passes.
+- **Oracle tier:** the cheapest passing tier. If none pass, the highest-scoring tier, with ties going to the cheaper one.
+- **Resuming:** answers and judgments are cached in `data/benchmark/runs/live/` as they arrive, so rerunning `label` never pays twice for the same prompt.
+
+### Routers
+
+| Router | Inputs | Method |
+| :--- | :--- | :--- |
+| `v1` | Query text | Hand-written complexity rules |
+| `v2` | Query text | TF-IDF + length and syntax signals, logistic regression |
+| `v3` | Query text + 13 retrieval features | v2's probabilities + lexical + retrieval signals; model family chosen by cross-validation |
+
+`v2` and `v3` pick the cheapest tier whose estimated probability of being sufficient reaches a threshold tuned on the training split. `evaluate` writes `data/benchmark/results/report.md` with confidence intervals, per-source results, the feature ablation and permutation importance.
+
+### Known limits
+- **No full results exist yet.** Early pilots suggest `CHEAP` handles most questions and that `TOP` may not beat `MID`; both samples were small.
+- The judge is the `TOP` model, so it also grades its own answers. Answers are anonymized and shuffled, but spot-check `judgments.jsonl` before citing results.
+- The test split has 116 queries, so small differences between routers may not be statistically clear. The report says when v3 vs v2 is inconclusive.
+- Costs use the reference prices above and exclude judging.
+- `v3` learns from retrieval scores on the benchmark index. Retrain it before relying on it with a different corpus or embedding backend.
+
+HotpotQA (Yang et al., 2018) is licensed under CC BY-SA 4.0; the subset in `data/benchmark/` remains under that license.
 
 ## 4-Week Roadmap
 - [x] **Week 1 — Foundation:** Repo structure, FAISS RAG pipeline, retrieval-quality feature extraction, 3-tier LiteLLM/Groq gateway, JSONL cost logger, CLI, and unit tests.

@@ -150,6 +150,7 @@ class GenerationResult(BaseModel):
     latency_ms: float
     dry_run: bool = False
     cost_source: str = "tier_table"
+    finish_reason: str | None = None
 
 
 class CostRecord(BaseModel):
