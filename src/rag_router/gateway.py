@@ -1,4 +1,4 @@
-"""Unified 3-tier LLM gateway backed by LiteLLM + OpenRouter with automatic cost logging."""
+"""Unified 3-tier LLM gateway backed by LiteLLM + Groq (or OpenRouter/Ollama) with cost logging."""
 
 from __future__ import annotations
 
@@ -83,6 +83,47 @@ class TieredGateway:
             )
         return result
 
+    def _configure_provider_auth(self, model: str, kwargs: dict[str, Any]) -> None:
+        """Validate and inject provider credentials for Groq or OpenRouter models."""
+        if model.startswith("groq/"):
+            if not self.settings.has_valid_groq_key():
+                raise MissingAPIKeyError(
+                    "GROQ_API_KEY is not set. Create a free key at https://console.groq.com/keys, "
+                    "add it to .env (see .env.example), or run with --dry-run."
+                )
+            api_key = (self.settings.groq_api_key or "").strip()
+            os.environ["GROQ_API_KEY"] = api_key
+            kwargs["api_key"] = api_key
+        elif model.startswith("openrouter/"):
+            if not self.settings.has_valid_openrouter_key():
+                raise MissingAPIKeyError(
+                    "OPENROUTER_API_KEY is not set. Add it to .env (see .env.example) "
+                    "or switch tier slugs to groq/... / run with --dry-run."
+                )
+            api_key = (self.settings.openrouter_api_key or "").strip()
+            os.environ["OPENROUTER_API_KEY"] = api_key
+            kwargs["api_key"] = api_key
+            kwargs["extra_headers"] = {
+                "HTTP-Referer": self.settings.or_site_url,
+                "X-Title": self.settings.or_app_name,
+            }
+
+    def _call_with_rate_limit_retry(self, kwargs: dict[str, Any]) -> Any:
+        """Invoke litellm.completion with exponential backoff on HTTP 429 rate limits (Groq free tier)."""
+        max_retries = max(0, self.settings.max_retries_on_rate_limit)
+        base_delay = max(0.1, self.settings.rate_limit_base_delay_s)
+
+        for attempt in range(max_retries + 1):
+            try:
+                return litellm.completion(**kwargs)
+            except litellm.RateLimitError:
+                if attempt >= max_retries:
+                    raise
+                sleep_s = base_delay * (2**attempt)
+                time.sleep(sleep_s)
+
+        raise RuntimeError("Unreachable retry state in TieredGateway._call_with_rate_limit_retry")
+
     def _generate_live(
         self,
         *,
@@ -92,13 +133,6 @@ class TieredGateway:
         max_tokens: int | None,
         temperature: float | None,
     ) -> GenerationResult:
-        is_openrouter = spec.model.startswith("openrouter/")
-        if is_openrouter and not self.settings.has_valid_openrouter_key():
-            raise MissingAPIKeyError(
-                "OPENROUTER_API_KEY is not set. Add it to .env (see .env.example) "
-                "or run with --dry-run to test the pipeline offline."
-            )
-
         messages: list[dict[str, str]] = []
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
@@ -110,17 +144,10 @@ class TieredGateway:
             "max_tokens": max_tokens if max_tokens is not None else spec.max_tokens,
             "temperature": temperature if temperature is not None else spec.temperature,
         }
-        if is_openrouter:
-            api_key = (self.settings.openrouter_api_key or "").strip()
-            os.environ["OPENROUTER_API_KEY"] = api_key
-            kwargs["api_key"] = api_key
-            kwargs["extra_headers"] = {
-                "HTTP-Referer": self.settings.or_site_url,
-                "X-Title": self.settings.or_app_name,
-            }
+        self._configure_provider_auth(spec.model, kwargs)
 
         t0 = time.perf_counter()
-        response = litellm.completion(**kwargs)
+        response = self._call_with_rate_limit_retry(kwargs)
         latency_ms = (time.perf_counter() - t0) * 1000.0
 
         text = response.choices[0].message.content or ""
@@ -163,8 +190,8 @@ class TieredGateway:
         prompt_tokens: int,
         completion_tokens: int,
     ) -> tuple[float, float, float, str]:
-        """Resolve exact request cost using provider usage, LiteLLM map, or tier fallback table."""
-        # 1. Check OpenRouter native cost field on usage if present
+        """Resolve request cost using configured tier pricing, provider usage, or LiteLLM map."""
+        # 1. Check native provider cost field on usage if present
         usage = getattr(response, "usage", None)
         provider_cost = getattr(usage, "cost", None)
         if isinstance(provider_cost, (int, float)) and provider_cost > 0:
@@ -176,24 +203,29 @@ class TieredGateway:
                 return p_cost * scale, c_cost * scale, float(provider_cost), "provider_usage"
             return 0.0, float(provider_cost), float(provider_cost), "provider_usage"
 
-        # 2. Try LiteLLM's built-in cost registry
+        # 2. Use configured TierPricing table when set (ensures apples-to-apples tier comparisons
+        # with CostLogger counterfactuals and avoids unprefixed response.model lookup mismatches)
+        p_cost, c_cost, table_total = spec.pricing.compute_cost(prompt_tokens, completion_tokens)
+        if table_total > 0:
+            return p_cost, c_cost, table_total, "tier_table"
+
+        # 3. Fallback to LiteLLM's built-in cost registry (passing explicit provider-prefixed model)
         try:
-            litellm_total = float(litellm.completion_cost(completion_response=response))
+            litellm_total = float(
+                litellm.completion_cost(completion_response=response, model=spec.model)
+            )
             if litellm_total > 0:
-                p_cost, c_cost, table_total = spec.pricing.compute_cost(
-                    prompt_tokens, completion_tokens
-                )
-                if table_total > 0:
-                    scale = litellm_total / table_total
-                    return p_cost * scale, c_cost * scale, litellm_total, "litellm_registry"
                 return 0.0, litellm_total, litellm_total, "litellm_registry"
-        except (ValueError, TypeError, KeyError, AttributeError):
-            # Model slug not in LiteLLM's static price map; fall back to TierPricing table
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            litellm.exceptions.ModelNotMappedError,
+        ):
             litellm_total = 0.0
 
-        # 3. Deterministic fallback to configured TierPricing table
-        p_cost, c_cost, total = spec.pricing.compute_cost(prompt_tokens, completion_tokens)
-        return p_cost, c_cost, total, "tier_table"
+        return p_cost, c_cost, table_total, "tier_table"
 
     @staticmethod
     def _generate_dry_run(
