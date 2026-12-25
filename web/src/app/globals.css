@@ -76,25 +76,3 @@
     outline-offset: 2px;
   }
 }
-
-@keyframes drawer-slide {
-  from {
-    transform: translateX(24px);
-  }
-  to {
-    transform: translateX(0);
-  }
-}
-
-dialog.run-drawer {
-  background-color: var(--paper);
-  color: var(--ink);
-}
-
-dialog.run-drawer[open] {
-  animation: drawer-slide 180ms ease-out;
-}
-
-dialog.run-drawer::backdrop {
-  background-color: var(--scrim);
-}

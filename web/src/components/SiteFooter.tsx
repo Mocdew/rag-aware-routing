@@ -10,7 +10,7 @@ export function SiteFooter() {
         </Link>
         {", "}
         <Link href="/numbers" className="underline underline-offset-4 hover:text-ink">
-          raw numbers
+          results
         </Link>
         {", and "}
         <Link

@@ -6,7 +6,7 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "top1_score, mean_topk_score, min_topk_score, std_topk_score",
-        desc: "Cosine similarity summary over the top-k FAISS chunks. Very low top1_score (< 0.35 on lexical/sparse indices) signals weak retrieval support.",
+        desc: "Cosine similarity summary over the top-k FAISS chunks. Very low top1_score (< 0.35 on lexical/sparse indices) is treated as weak retrieval support.",
       },
     ],
   },
@@ -15,11 +15,11 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "score_gap_1_2 (s₁ − s₂), score_gap_1_k (s₁ − sₖ)",
-        desc: "Measures whether rank-1 dominates rank-2 or ties inside a crowded neighborhood. Sharp single-chunk lookups typically clear score_gap_1_2 >= 0.06.",
+        desc: "Measures whether rank-1 dominates rank-2 or ties inside a crowded neighborhood. The preview router treats score_gap_1_2 >= 0.06 as a sharp single-chunk match.",
       },
       {
         sig: "score_entropy (τ = 0.10)",
-        desc: "Normalized Shannon entropy of temperature-scaled softmax similarities in [0, 1]. Out-of-corpus dense retrieval traps push score_entropy above 0.995 even when raw cosine scores hover near 0.70.",
+        desc: "Normalized Shannon entropy of temperature-scaled softmax similarities in [0, 1]. Near 1 means no chunk stands out, which can happen when the docs don't cover the question.",
       },
     ],
   },
@@ -28,7 +28,7 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "unique_doc_count, doc_dispersion (unique_docs / k), doc_entropy",
-        desc: "Tracks how many distinct source documents appear in top-k. When evidence scatters across 4–5 files (doc_dispersion >= 0.80), small 20B models frequently miss cross-document exceptions.",
+        desc: "Tracks how many distinct source documents appear in top-k. Evidence spread across many files may mean the answer has to combine several of them. Whether that predicts which model is needed is what the benchmark tests.",
       },
     ],
   },
@@ -37,7 +37,7 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "query_char_len, query_word_count, context_token_estimate",
-        desc: "Surface prompt length and retrieved context size (~chars / 4). Useful alongside retrieval signals, unreliable on their own.",
+        desc: "Surface prompt length and retrieved context size (~chars / 4).",
       },
     ],
   },
@@ -52,8 +52,8 @@ export default function MethodPage() {
         </h1>
         <p className="mt-4 text-[17px] leading-relaxed text-muted">
           Most LLM routers classify the user&apos;s raw prompt before retrieval runs. In
-          RAG, difficulty depends just as much on what comes back from the vector index as
-          on how the question is phrased.
+          RAG, difficulty may depend just as much on what the search returns. This project
+          tests that idea.
         </p>
       </div>
 
@@ -63,14 +63,13 @@ export default function MethodPage() {
           Retrieve first, route second
         </h2>
         <p className="text-[15.5px] leading-relaxed text-muted">
-          Every request passes through <code>RAGPipeline.retrieve(query, top_k=5)</code>{" "}
+          Every request passes through <code>RAGPipeline.retrieve(query)</code>{" "}
           before any LLM tier is selected. Using local ONNX{" "}
           <code>BAAI/bge-small-en-v1.5</code> embeddings and an in-memory FAISS inner-product
-          index over 700-character overlapping chunks, retrieval and feature extraction take
-          roughly 5 to 15 milliseconds on CPU—less than 3% of a single LLM call.
+          index over 700-character overlapping chunks, this step runs on CPU and uses no LLM tokens.
         </p>
         <pre className="overflow-x-auto rounded-lg bg-wash p-4 font-mono text-[13px] leading-relaxed text-ink">
-{`Query ──► FAISS top-k (local BGE-small, ~6 ms)
+{`Query ──► FAISS top-k (local BGE-small)
              │
              ├──► RetrievalFeatures (13 pre-generation signals)
              │         │
@@ -117,7 +116,7 @@ export default function MethodPage() {
       {/* Section 3: Grading & Counterfactual Cost */}
       <section className="border-t border-line pt-10 space-y-4">
         <h2 className="text-[22px] font-semibold text-ink">
-          How faithfulness and savings are graded
+          How answers are graded
         </h2>
         <p className="text-[15.5px] leading-relaxed text-muted">
           Every model tier receives the exact same retrieved context block and system prompt
@@ -126,21 +125,22 @@ export default function MethodPage() {
         </p>
         <ol className="list-decimal space-y-2.5 pl-5 text-[15px] leading-relaxed text-muted">
           <li>
-            <strong className="text-ink">Unfaithful / failed (coral red):</strong> The
-            reply omits a governing exception chunk, states an inverted policy outcome, or
-            invents configuration settings on an out-of-corpus trap.
+            <strong className="text-ink">Clear cases first:</strong> simple checks settle
+            answers that plainly contain, or plainly miss, the required facts.
           </li>
           <li>
-            <strong className="text-ink">False citation marker (center dot):</strong> The
-            reply attaches a real <code>[doc_id]</code> from the retrieved chunks to a
-            fabricated or contradicted claim.
+            <strong className="text-ink">An LLM judge for the rest:</strong> it scores
+            correctness and faithfulness from 0 to 1 without knowing which model wrote
+            which answer. The lower score counts, and 0.8 or more is a pass. The judge is
+            the top-tier model, so it may favour its own answers.
           </li>
           <li>
-            <strong className="text-ink">Counterfactual Always-Top spend:</strong>{" "}
-            <code>CostLogger</code> prices each run&apos;s exact prompt and completion
-            tokens at both the chosen tier and <code>ModelTier.TOP</code> (
-            <code>$1.00 / $4.00</code> per 1M) to compute true dollar and percentage
-            savings.
+            <strong className="text-ink">The right tier:</strong> the cheapest one that
+            passes. Routers are measured against that choice.
+          </li>
+          <li>
+            <strong className="text-ink">Cost:</strong> token counts priced at each
+            tier&apos;s reference rate, compared with always using the top tier.
           </li>
         </ol>
 

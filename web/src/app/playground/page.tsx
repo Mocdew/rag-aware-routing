@@ -2,25 +2,40 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import { ModelIcon } from "@/components/ModelIcon";
-import {
-  EXPERIMENTS,
-  ModelTierKey,
-  RetrievalFeaturesTrace,
-  TIER_CATALOG,
-} from "@/data/benchmark";
+import { ModelTierKey, TIER_CATALOG } from "@/data/tiers";
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
   "http://127.0.0.1:8000";
 
-interface HealthState {
-  connected: boolean;
+interface RetrievalFeatures {
+  top_k: number;
+  retrieved_count: number;
+  top1_score: number;
+  min_topk_score: number;
+  mean_topk_score: number;
+  std_topk_score: number;
+  score_gap_1_2: number;
+  score_gap_1_k: number;
+  score_entropy: number;
+  unique_doc_count: number;
+  doc_dispersion: number;
+  doc_entropy: number;
+  query_char_len: number;
+  query_word_count: number;
+  context_token_estimate: number;
+}
+
+interface ConnectedHealth {
+  connected: true;
   liveCapable: boolean;
   groqConfigured: boolean;
   embeddingBackend: string;
   embeddingModel: string;
   indexedChunks: number;
 }
+
+type HealthState = ConnectedHealth | { connected: false };
 
 interface ApiChunk {
   chunk: {
@@ -60,7 +75,7 @@ interface SingleQueryResult {
   decisions: Record<string, ApiDecision>;
   retrieval: {
     chunks: ApiChunk[];
-    features: RetrievalFeaturesTrace;
+    features: RetrievalFeatures;
     latency_ms: number;
   };
   generation: ApiGeneration;
@@ -76,7 +91,7 @@ interface CompareTiersResult {
   query: string;
   retrieval: {
     chunks: ApiChunk[];
-    features: RetrievalFeaturesTrace;
+    features: RetrievalFeatures;
     latency_ms: number;
   };
   decisions: Record<string, ApiDecision>;
@@ -129,112 +144,6 @@ const PRESETS = [
   },
 ];
 
-function buildOfflineFallbackSingle(
-  query: string,
-  routerChoice: "rag-heuristic" | "query-only" | "fixed",
-  fixedTier: ModelTierKey
-): SingleQueryResult {
-  const allRuns = EXPERIMENTS.flatMap((e) =>
-    e.setups.flatMap((s) => s.slices.flatMap((sl) => sl.runs))
-  );
-  const matched =
-    allRuns.find((r) => r.query.toLowerCase() === query.trim().toLowerCase()) ||
-    allRuns[0];
-
-  const f = matched.features;
-  const wordCount = query.trim().split(/\s+/).filter(Boolean).length;
-  const qoTier: ModelTierKey =
-    wordCount >= 24 ? "top" : wordCount >= 15 ? "mid" : "cheap";
-  const ragTier: ModelTierKey =
-    f.top1_score < 0.35 || (f.doc_dispersion >= 0.8 && f.score_gap_1_2 < 0.05)
-      ? "top"
-      : f.unique_doc_count <= 2 && (f.top1_score >= 0.55 || f.score_gap_1_2 >= 0.06)
-      ? "cheap"
-      : "mid";
-
-  const chosenTier: ModelTierKey =
-    routerChoice === "rag-heuristic"
-      ? ragTier
-      : routerChoice === "query-only"
-      ? qoTier
-      : fixedTier;
-
-  const routerName =
-    routerChoice === "rag-heuristic"
-      ? "rag-heuristic-preview"
-      : routerChoice === "query-only"
-      ? "query-only-rules"
-      : `always-${fixedTier}`;
-
-  const spec = TIER_CATALOG[chosenTier];
-  const promptTokens = Math.max(420, f.context_token_estimate + wordCount * 2 + 120);
-  const compTokens = chosenTier === "cheap" ? 84 : chosenTier === "mid" ? 102 : 124;
-  const actualCost =
-    (promptTokens / 1_000_000) * spec.inputPer1M +
-    (compTokens / 1_000_000) * spec.outputPer1M;
-  const topCost =
-    (promptTokens / 1_000_000) * TIER_CATALOG.top.inputPer1M +
-    (compTokens / 1_000_000) * TIER_CATALOG.top.outputPer1M;
-  const saved = Math.max(0, topCost - actualCost);
-
-  const ragReason =
-    ragTier === "top"
-      ? `High dispersion (${f.doc_dispersion.toFixed(2)}) & tight gap_1_2 (${f.score_gap_1_2.toFixed(4)}) -> top tier.`
-      : ragTier === "cheap"
-      ? `Focused single-doc retrieval (top1=${f.top1_score.toFixed(3)}, gap_1_2=${f.score_gap_1_2.toFixed(3)}) -> cheap tier.`
-      : `Moderate dispersion (unique_docs=${f.unique_doc_count}, top1=${f.top1_score.toFixed(3)}) -> mid tier.`;
-
-  const qoReason = `Surface prompt length (${wordCount} words) -> ${qoTier} tier without inspecting FAISS features.`;
-
-  return {
-    query,
-    router_name: routerName,
-    selected_tier: chosenTier,
-    routing_reason:
-      routerChoice === "rag-heuristic"
-        ? ragReason
-        : routerChoice === "query-only"
-        ? qoReason
-        : `Pinned to fixed tier '${fixedTier}'.`,
-    decisions: {
-      "rag-heuristic-preview": { tier: ragTier, reason: ragReason, confidence: 1 },
-      "query-only-rules": { tier: qoTier, reason: qoReason, confidence: 1 },
-    },
-    retrieval: {
-      latency_ms: matched.ragLatencyMs,
-      features: { ...f, query_word_count: wordCount, query_char_len: query.length },
-      chunks: matched.chunks.map((c) => ({
-        rank: c.rank,
-        score: c.score,
-        chunk: {
-          chunk_id: c.chunk_id,
-          doc_id: c.doc_id,
-          title: c.title,
-          text: c.excerpt,
-        },
-      })),
-    },
-    generation: {
-      request_id: "offline-preview",
-      tier: chosenTier,
-      model: spec.slug,
-      text: matched.modelReply,
-      prompt_tokens: promptTokens,
-      completion_tokens: compTokens,
-      total_tokens: promptTokens + compTokens,
-      total_cost_usd: actualCost,
-      latency_ms: matched.llmLatencyMs,
-      dry_run: true,
-    },
-    counterfactual: {
-      actual_cost_usd: actualCost,
-      always_top_cost_usd: topCost,
-      savings_vs_top_usd: saved,
-      savings_vs_top_pct: topCost > 0 ? (saved / topCost) * 100 : 0,
-    },
-  };
-}
-
 export default function PlaygroundPage() {
   const [health, setHealth] = useState<HealthState | null>(null);
   const [logs, setLogs] = useState<LogsState | null>(null);
@@ -245,7 +154,10 @@ export default function PlaygroundPage() {
     "rag-heuristic" | "query-only" | "fixed"
   >("rag-heuristic");
   const [fixedTier, setFixedTier] = useState<ModelTierKey>("cheap");
-  const [dryRun, setDryRun] = useState<boolean>(true);
+  const [dryRunChoice, setDryRunChoice] = useState<boolean | null>(null);
+
+  // Default to live calls when the gateway has a key, until the user picks.
+  const dryRun = dryRunChoice ?? !(health?.connected && health.liveCapable);
 
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -259,7 +171,7 @@ export default function PlaygroundPage() {
     try {
       const [hRes, lRes] = await Promise.all([
         fetch(`${API_BASE}/api/health`),
-        fetch(`${API_BASE}/api/logs?limit=10`),
+        fetch(`${API_BASE}/api/logs?limit=10&include_dry_run=false`),
       ]);
       if (hRes.ok) {
         const h = await hRes.json();
@@ -271,31 +183,14 @@ export default function PlaygroundPage() {
           embeddingModel: h.embedding_model,
           indexedChunks: h.indexed_chunks,
         });
-        if (h.live_capable) {
-          setDryRun(false);
-        }
       } else {
-        setHealth({
-          connected: false,
-          liveCapable: false,
-          groqConfigured: false,
-          embeddingBackend: "offline",
-          embeddingModel: "BAAI/bge-small-en-v1.5",
-          indexedChunks: 20,
-        });
+        setHealth({ connected: false });
       }
       if (lRes.ok) {
         setLogs(await lRes.json());
       }
     } catch {
-      setHealth({
-        connected: false,
-        liveCapable: false,
-        groqConfigured: false,
-        embeddingBackend: "offline",
-        embeddingModel: "BAAI/bge-small-en-v1.5",
-        indexedChunks: 20,
-      });
+      setHealth({ connected: false });
     }
   }, []);
 
@@ -309,31 +204,8 @@ export default function PlaygroundPage() {
 
     setLoading(true);
     setErrorMsg(null);
-
-    if (!health?.connected) {
-      // Static fallback when FastAPI is not running
-      const sim = buildOfflineFallbackSingle(query, routerChoice, fixedTier);
-      if (mode === "route") {
-        setSingleResult(sim);
-      } else {
-        const cheapSim = buildOfflineFallbackSingle(query, "fixed", "cheap");
-        const midSim = buildOfflineFallbackSingle(query, "fixed", "mid");
-        const topSim = buildOfflineFallbackSingle(query, "fixed", "top");
-        setCompareResult({
-          query,
-          retrieval: sim.retrieval,
-          decisions: sim.decisions,
-          generations: {
-            cheap: cheapSim.generation,
-            mid: midSim.generation,
-            top: topSim.generation,
-          },
-          rag_router_savings_pct: sim.counterfactual.savings_vs_top_pct,
-        });
-      }
-      setLoading(false);
-      return;
-    }
+    setSingleResult(null);
+    setCompareResult(null);
 
     try {
       if (mode === "route") {
@@ -372,12 +244,15 @@ export default function PlaygroundPage() {
         setCompareResult(data);
       }
 
-      const lRes = await fetch(`${API_BASE}/api/logs?limit=10`);
-      if (lRes.ok) {
-        setLogs(await lRes.json());
-      }
+      await refreshBackendState();
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Request failed");
+      // fetch() throws a TypeError when the server can't be reached.
+      if (err instanceof TypeError) {
+        setHealth({ connected: false });
+        setErrorMsg(`Can't reach the gateway at ${API_BASE}.`);
+      } else {
+        setErrorMsg(err instanceof Error ? err.message : "Request failed");
+      }
     } finally {
       setLoading(false);
     }
@@ -416,9 +291,8 @@ export default function PlaygroundPage() {
           </span>
         ) : (
           <span>
-            <strong className="text-ink">Static preview mode</strong> — run{" "}
-            <code>uv run rag-router serve</code> locally for live FAISS + Groq
-            execution.
+            <strong className="text-ink">Gateway not running</strong> — start it with{" "}
+            <code>uv run rag-router serve</code>, then send your question.
           </span>
         )}
 
@@ -526,7 +400,7 @@ export default function PlaygroundPage() {
                 <input
                   type="checkbox"
                   checked={dryRun}
-                  onChange={(e) => setDryRun(e.target.checked)}
+                  onChange={(e) => setDryRunChoice(e.target.checked)}
                   className="accent-current"
                 />
                 <span>Dry-run (zero API tokens)</span>
@@ -657,6 +531,7 @@ export default function PlaygroundPage() {
                       1
                     )}% vs Always-Top`
                   : "0% saved (Top tier)"}
+                {singleResult.generation.dry_run ? " (estimate)" : ""}
               </span>
             </li>
 
@@ -680,7 +555,8 @@ export default function PlaygroundPage() {
 
           <figure className="space-y-2">
             <figcaption className="font-mono text-[12px] text-faint">
-              Answer ({singleResult.generation.model})
+              {singleResult.generation.dry_run ? "Simulated answer" : "Answer"} (
+              {singleResult.generation.model})
             </figcaption>
             <div className="whitespace-pre-line break-words rounded-lg bg-wash p-5 font-code text-[14.5px] leading-[1.75] text-ink">
               {singleResult.generation.text}
@@ -703,7 +579,8 @@ export default function PlaygroundPage() {
                   "rag-heuristic-preview"
                 ]?.tier.toUpperCase()}
               </strong>{" "}
-              ({compareResult.rag_router_savings_pct.toFixed(1)}% saved vs Top)
+              ({compareResult.rag_router_savings_pct.toFixed(1)}% saved vs Top
+              {compareResult.generations.cheap.dry_run ? ", estimate" : ""})
             </span>
           </div>
 
@@ -880,7 +757,7 @@ export default function PlaygroundPage() {
               Gateway telemetry (<code>logs/cost_log.jsonl</code>)
             </h2>
             <p className="font-mono text-[13px] text-muted">
-              {logs.summary.total_requests} logged calls · Actual:{" "}
+              {logs.summary.total_requests} live calls · Reference cost:{" "}
               <span className="text-ink">
                 ${logs.summary.actual_cost_usd.toFixed(5)}
               </span>{" "}

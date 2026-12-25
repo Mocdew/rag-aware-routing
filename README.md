@@ -76,6 +76,7 @@ cd web
 npm install
 npm run dev
 ```
+Benchmark results on the site come only from `data/benchmark/results/report.json`, written by `rag-router evaluate` (Week 2). Until that file exists the site says there are no results; simulated reports are rejected.
 
 ### 5. Run tests & linter
 ```bash
