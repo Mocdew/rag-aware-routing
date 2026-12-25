@@ -68,7 +68,7 @@ def test_live_mode_calls_litellm_with_groq_and_logs_cost(tmp_path: Path) -> None
         usage=SimpleNamespace(prompt_tokens=200, completion_tokens=40, total_tokens=240, cost=None),
     )
 
-    with patch("rag_router.gateway.litellm.completion", return_value=fake_response) as mock_comp:
+    with patch("litellm.completion", return_value=fake_response) as mock_comp:
         result = gateway.generate(
             "What is the Pro plan RPM?",
             tier=ModelTier.MID,
@@ -108,7 +108,7 @@ def test_live_mode_retries_on_groq_rate_limit(tmp_path: Path) -> None:
     with (
         patch("rag_router.gateway.time.sleep") as mock_sleep,
         patch(
-            "rag_router.gateway.litellm.completion",
+            "litellm.completion",
             side_effect=[rate_err, fake_response],
         ) as mock_comp,
     ):

@@ -4,9 +4,24 @@ import React, { useCallback, useEffect, useState } from "react";
 import { ModelIcon } from "@/components/ModelIcon";
 import { ModelTierKey, TIER_CATALOG } from "@/data/tiers";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8000";
+function resolveApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (configured) return configured;
+  if (
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1") &&
+    window.location.port === "3000"
+  ) {
+    return "http://127.0.0.1:8000";
+  }
+  return "";
+}
+
+// Browser only: an empty base means the API is on the same site.
+function gatewayLabel(): string {
+  return resolveApiBase() || window.location.origin;
+}
 
 interface RetrievalFeatures {
   top_k: number;
@@ -170,8 +185,8 @@ export default function PlaygroundPage() {
   const refreshBackendState = useCallback(async () => {
     try {
       const [hRes, lRes] = await Promise.all([
-        fetch(`${API_BASE}/api/health`),
-        fetch(`${API_BASE}/api/logs?limit=10&include_dry_run=false`),
+        fetch(`${resolveApiBase()}/api/health`),
+        fetch(`${resolveApiBase()}/api/logs?limit=10&include_dry_run=false`),
       ]);
       if (hRes.ok) {
         const h = await hRes.json();
@@ -209,7 +224,7 @@ export default function PlaygroundPage() {
 
     try {
       if (mode === "route") {
-        const res = await fetch(`${API_BASE}/api/query`, {
+        const res = await fetch(`${resolveApiBase()}/api/query`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -227,7 +242,7 @@ export default function PlaygroundPage() {
         const data: SingleQueryResult = await res.json();
         setSingleResult(data);
       } else {
-        const res = await fetch(`${API_BASE}/api/compare`, {
+        const res = await fetch(`${resolveApiBase()}/api/compare`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -249,7 +264,7 @@ export default function PlaygroundPage() {
       // fetch() throws a TypeError when the server can't be reached.
       if (err instanceof TypeError) {
         setHealth({ connected: false });
-        setErrorMsg(`Can't reach the gateway at ${API_BASE}.`);
+        setErrorMsg(`Can't reach the gateway at ${gatewayLabel()}.`);
       } else {
         setErrorMsg(err instanceof Error ? err.message : "Request failed");
       }
@@ -280,10 +295,10 @@ export default function PlaygroundPage() {
       {/* Gateway connection banner */}
       <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-wash px-4 py-3 font-mono text-[12.5px] text-muted">
         {health === null ? (
-          <span>Checking local FastAPI gateway ({API_BASE})…</span>
+          <span>Checking FastAPI gateway…</span>
         ) : health.connected ? (
           <span>
-            <strong className="text-ink">FastAPI connected</strong> ({API_BASE}) ·{" "}
+            <strong className="text-ink">FastAPI connected</strong> ({gatewayLabel()}) ·{" "}
             {health.indexedChunks} FAISS chunks ({health.embeddingBackend}) ·{" "}
             {health.liveCapable
               ? "Live Groq key active"

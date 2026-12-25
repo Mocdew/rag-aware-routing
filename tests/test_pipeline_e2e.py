@@ -40,9 +40,22 @@ def test_end_to_end_rag_ingest_reload_and_tier_routing(tmp_path: Path) -> None:
         assert ans.retrieval.chunks[0].chunk.doc_id == "limits-02"
 
     # 2. Preview RAG-aware router distinguishes greeting vs multi-doc query
-    preview_router = HeuristicRAGPreviewRouter()
+    preview_router = HeuristicRAGPreviewRouter("tfidf")
     greeting_ans = reloaded_pipeline.answer("Hello!", router=preview_router, top_k=4)
     assert greeting_ans.selected_tier == ModelTier.CHEAP
+
+    # 3. TF-IDF cutoffs: single-fact lookups go cheap; multi-doc and off-corpus questions escalate
+    for query, expected in [
+        ("What is the Pro plan rate limit and burst cap?", ModelTier.CHEAP),
+        ("What is the default SDK timeout?", ModelTier.CHEAP),
+        (
+            "Do frozen webhook retries burn SLA credit eligibility during a strict-residency outage?",
+            ModelTier.TOP,
+        ),
+        ("How do I configure SAML single sign-on with Okta?", ModelTier.TOP),
+    ]:
+        features = reloaded_pipeline.retrieve(query, top_k=5).features
+        assert preview_router.route(query, features).tier == expected, query
 
     logged = gateway.cost_logger.read_all()
     assert len(logged) == 4

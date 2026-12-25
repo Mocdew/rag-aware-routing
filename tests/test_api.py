@@ -102,3 +102,33 @@ def test_fastapi_health_retrieve_query_compare_and_logs(tmp_path: Path) -> None:
     logs_data = logs_resp.json()
     assert logs_data["summary"]["total_requests"] == 4
     assert len(logs_data["records"]) == 4
+
+
+def test_fastapi_serves_exported_nextjs_clean_urls(tmp_path: Path) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    static_dir = tmp_path / "out"
+    (static_dir / "_next" / "static").mkdir(parents=True)
+    (static_dir / "index.html").write_text("<html>Home Benchmark</html>", encoding="utf-8")
+    (static_dir / "playground.html").write_text("<html>Live Playground</html>", encoding="utf-8")
+    (static_dir / "playground.txt").write_text("RSC_PAYLOAD", encoding="utf-8")
+    (static_dir / "404.html").write_text("<html>Custom 404</html>", encoding="utf-8")
+    (static_dir / "_next" / "static" / "app.js").write_text("console.log(1);", encoding="utf-8")
+
+    settings = Settings(
+        groq_api_key=None,
+        embedding_backend="tfidf",
+        corpus_path=repo_root / "data" / "sample_corpus" / "corpus.jsonl",
+        vector_index_dir=tmp_path / "index",
+        cost_log_path=tmp_path / "logs" / "cost_log.jsonl",
+    )
+    client = TestClient(create_app(settings=settings, static_dir=static_dir))
+
+    assert "Home Benchmark" in client.get("/").text
+    assert "Live Playground" in client.get("/playground").text
+    assert client.get("/playground.txt").text == "RSC_PAYLOAD"
+    assert client.get("/_next/static/app.js").status_code == 200
+    assert client.get("/api/health").status_code == 200
+
+    missing = client.get("/does-not-exist")
+    assert missing.status_code == 404
+    assert "Custom 404" in missing.text

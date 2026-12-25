@@ -6,7 +6,7 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "top1_score, mean_topk_score, min_topk_score, std_topk_score",
-        desc: "Cosine similarity summary over the top-k FAISS chunks. Very low top1_score (< 0.35 on lexical/sparse indices) is treated as weak retrieval support.",
+        desc: "Cosine similarity summary over the top-k FAISS chunks. Very low top1_score (< 0.35 with BGE embeddings, < 0.15 with TF-IDF) is treated as weak retrieval support.",
       },
     ],
   },
@@ -15,7 +15,7 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "score_gap_1_2 (s₁ − s₂), score_gap_1_k (s₁ − sₖ)",
-        desc: "Measures whether rank-1 dominates rank-2 or ties inside a crowded neighborhood. The preview router treats score_gap_1_2 >= 0.06 as a sharp single-chunk match.",
+        desc: "Measures whether rank-1 dominates rank-2 or ties inside a crowded neighborhood. The preview router treats score_gap_1_2 >= 0.06 (0.09 with TF-IDF) as a sharp single-chunk match.",
       },
       {
         sig: "score_entropy (τ = 0.10)",
@@ -66,10 +66,11 @@ export default function MethodPage() {
           Every request passes through <code>RAGPipeline.retrieve(query)</code>{" "}
           before any LLM tier is selected. Using local ONNX{" "}
           <code>BAAI/bge-small-en-v1.5</code> embeddings and an in-memory FAISS inner-product
-          index over 700-character overlapping chunks, this step runs on CPU and uses no LLM tokens.
+          index over 700-character overlapping chunks, this step runs on CPU and uses no LLM tokens. This
+          live demo uses lightweight TF-IDF vectors instead, with their own routing cutoffs.
         </p>
         <pre className="overflow-x-auto rounded-lg bg-wash p-4 font-mono text-[13px] leading-relaxed text-ink">
-{`Query ──► FAISS top-k (local BGE-small)
+{`Query ──► FAISS top-k (BGE-small or TF-IDF)
              │
              ├──► RetrievalFeatures (13 pre-generation signals)
              │         │

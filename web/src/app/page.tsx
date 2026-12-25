@@ -7,7 +7,7 @@ const HERO_PILLARS = [
   {
     num: "1",
     title: "FAISS runs before the router chooses a model",
-    body: "Every question hits local BAAI/bge-small-en-v1.5 embeddings first. Before spending a single LLM token, the gateway inspects top-k cosine scores, margins, softmax entropy, and source-file spread.",
+    body: "Every question goes through local vector search first: BAAI/bge-small-en-v1.5 embeddings by default, lightweight TF-IDF on this live demo. Before spending a single LLM token, the gateway inspects top-k cosine scores, margins, softmax entropy, and source-file spread.",
   },
   {
     num: "2",

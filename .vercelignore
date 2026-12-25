@@ -1,0 +1,19 @@
+.git
+.claude
+.venv
+.env
+.env.*
+__pycache__
+.pytest_cache
+.ruff_cache
+logs
+data/index
+tests
+web/node_modules
+web/.next
+web/out
+web/*.tsbuildinfo
+.DS_Store
+# The function installs the slimmer api/requirements.txt instead
+pyproject.toml
+uv.lock

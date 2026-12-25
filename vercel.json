@@ -1,0 +1,37 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "installCommand": "cd web && npm ci",
+  "buildCommand": "cd web && npm run build",
+  "outputDirectory": "web/out",
+  "cleanUrls": true,
+  "functions": {
+    "api/index.py": {
+      "maxDuration": 60,
+      "excludeFiles": "{web/**,tests/**}"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/experiments",
+      "destination": "/numbers",
+      "permanent": false
+    },
+    {
+      "source": "/experiments/:path*",
+      "destination": "/numbers",
+      "permanent": false
+    },
+    {
+      "source": "/runs/:path*",
+      "destination": "/numbers",
+      "permanent": false
+    }
+  ]
+}
