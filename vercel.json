@@ -11,5 +11,27 @@
       "excludeFiles": "{web/**,tests/**}"
     }
   },
-  "rewrites": [{ "source": "/api/(.*)", "destination": "/api/index" }]
+  "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index"
+    }
+  ],
+  "redirects": [
+    {
+      "source": "/experiments",
+      "destination": "/numbers",
+      "permanent": false
+    },
+    {
+      "source": "/experiments/:path*",
+      "destination": "/numbers",
+      "permanent": false
+    },
+    {
+      "source": "/runs/:path*",
+      "destination": "/numbers",
+      "permanent": false
+    }
+  ]
 }

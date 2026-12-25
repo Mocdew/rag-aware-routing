@@ -1,6 +1,7 @@
 import Link from "next/link";
-import { SetupCardsGrid } from "@/components/SetupCardsGrid";
-import { EXPERIMENTS, TOTAL_PUBLIC_TRIES } from "@/data/benchmark";
+import { PolicyTable } from "@/components/PolicyTable";
+import { ResultsPending } from "@/components/ResultsPending";
+import { loadReport } from "@/data/report";
 
 const HERO_PILLARS = [
   {
@@ -10,18 +11,18 @@ const HERO_PILLARS = [
   },
   {
     num: "2",
-    title: "The prompts look easy on purpose",
-    body: "A 12-word outage question or an 11-word GraphQL question looks like a routine FAQ to a query-only classifier. Underneath, retrieval either scatters across four policy files or comes back completely flat.",
+    title: "Short questions can still be hard",
+    body: "A one-line question can need rules from several policy files, or ask about something the docs never cover. A router that only reads the question can't see that. One that reads the search results might.",
   },
   {
     num: "3",
-    title: "We change one routing signal at a time",
-    body: "Each setup holds the corpus, top-k chunks, and system prompt fixed while changing only the router: pinned 20B, query-only rules, RAG-aware retrieval signals, or pinned 120B flagship.",
+    title: "Only the router changes",
+    body: "Every router sees the same questions, the same retrieved chunks and the same system prompt. We compare fixed tiers, rules, a query-only model and a RAG-aware model.",
   },
   {
     num: "4",
-    title: "We grade both faithfulness and wasted spend",
-    body: "Every try will be graded against the NexusCloud source docs for missed exclusions or fabricated citations, while logging exact token spend against what Always-Top would have cost.",
+    title: "We measure both quality and cost",
+    body: "Each answer is scored for correctness and for sticking to its sources, then priced against what always using the top tier would have cost.",
   },
 ];
 
@@ -34,7 +35,7 @@ const ROADMAP = [
   {
     phase: "Week 2",
     detail:
-      "In progress — 400-query HotpotQA + NexusCloud benchmark split, oracle tier labels via LLM judge, TF-IDF Logistic Regression (v2), and tabular RAG-aware classifier (v3).",
+      "In progress — HotpotQA + NexusCloud benchmark, oracle tier labels via LLM judge, and three routers: rules (v1), query-only (v2) and RAG-aware (v3).",
   },
   {
     phase: "Week 3",
@@ -49,6 +50,7 @@ const ROADMAP = [
 ];
 
 export default function HomePage() {
+  const report = loadReport();
   return (
     <div>
       {/* Hero section */}
@@ -61,9 +63,8 @@ export default function HomePage() {
         <p className="mt-5 max-w-2xl text-[17px] leading-relaxed text-muted">
           It is an open benchmark and retrieve-first LLM gateway. We run vector
           search first, extract thirteen grounding and dispersion signals, then
-          count how often cheaper models break faithfulness—and how much
-          flagship spend is wasted. The {TOTAL_PUBLIC_TRIES} tries shown below are
-          illustrative examples, not measured results.
+          measure how often cheaper models fall short and how much top-tier
+          spend is wasted.
         </p>
 
         <ol className="mt-10 grid gap-x-10 gap-y-6 sm:grid-cols-2">
@@ -101,53 +102,33 @@ export default function HomePage() {
             href="/numbers"
             className="underline underline-offset-4 hover:text-muted"
           >
-            Raw numbers and cost savings
+            Benchmark results
           </Link>
         </div>
       </section>
 
       {/* Results section */}
       <section className="border-t border-line pt-10">
-        <h2 className="text-[22px] font-semibold text-ink">Illustrative results</h2>
+        <h2 className="text-[22px] font-semibold text-ink">Results</h2>
 
-        <div>
-          {EXPERIMENTS.map((exp) => (
-            <article
-              key={exp.slug}
-              className="mt-10 border-b border-line pb-12 last:border-b-0 last:pb-4"
-            >
-              <p className="text-[13px] text-faint">
-                Experiment {exp.number}, {exp.date}, {exp.totalTries} tries
-              </p>
-
-              <h3 className="mt-1.5 text-[22px] font-semibold leading-snug text-ink">
-                <Link
-                  href={`/experiments/${exp.slug}`}
-                  className="hover:underline"
-                >
-                  {exp.title}
-                </Link>
-              </h3>
-
-              <p className="mt-2.5 max-w-3xl text-[16px] leading-relaxed text-muted">
-                {exp.lead}
-              </p>
-
-              <div className="mt-8">
-                <SetupCardsGrid setups={exp.setups} />
-              </div>
-
-              <div className="mt-7">
-                <Link
-                  href={`/experiments/${exp.slug}`}
-                  className="text-[15px] text-ink underline underline-offset-4 hover:text-muted"
-                >
-                  Full results, every setup and every query
-                </Link>
-              </div>
-            </article>
-          ))}
-        </div>
+        {report ? (
+          <>
+            <PolicyTable
+              caption={`${report.test_queries_labeled} of ${report.test_queries_total} test questions`}
+              policies={report.policies}
+            />
+            <p className="mt-5">
+              <Link
+                href="/numbers"
+                className="text-[15px] text-ink underline underline-offset-4 hover:text-muted"
+              >
+                Full results
+              </Link>
+            </p>
+          </>
+        ) : (
+          <ResultsPending />
+        )}
       </section>
 
       {/* Roadmap section */}

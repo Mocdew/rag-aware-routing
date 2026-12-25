@@ -3,7 +3,6 @@ import { GeistSans } from "geist/font/sans";
 import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 import { SiteHeader } from "@/components/SiteHeader";
-import { SampleDataNotice } from "@/components/SampleDataNotice";
 import { SiteFooter } from "@/components/SiteFooter";
 
 export const metadata: Metadata = {
@@ -42,7 +41,6 @@ export default function RootLayout({
       <body className="min-h-dvh bg-paper font-sans text-ink antialiased">
         <div className="mx-auto max-w-5xl px-5 pb-24 sm:px-8">
           <SiteHeader />
-          <SampleDataNotice />
           <main>{children}</main>
           <SiteFooter />
         </div>
