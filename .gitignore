@@ -1,0 +1,23 @@
+# Python / uv
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+
+# Environment & secrets
+.env
+.env.local
+
+# Local runtime artifacts (logs & vector indices)
+logs/
+artifacts/
+data/index/
+
+# macOS
+.DS_Store
