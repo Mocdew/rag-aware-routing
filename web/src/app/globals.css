@@ -1,0 +1,100 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where([data-theme=dark], [data-theme=dark] *));
+
+:root {
+  color-scheme: light;
+  --paper: #ffffff;
+  --wash: #f5f6f7;
+  --track: #ebedf0;
+  --line: #e3e5e8;
+  --faint: #767c85;
+  --muted: #555b63;
+  --ink: #121417;
+  --scrim: rgba(18, 20, 23, 0.45);
+  --red: #c4342a;
+  --redwash: #fbeceb;
+  --correct: #c3c7cd;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #0e0f12;
+  --wash: #16181c;
+  --track: #23262c;
+  --line: #2a2d34;
+  --faint: #8a9099;
+  --muted: #aab0b8;
+  --ink: #eceef1;
+  --scrim: rgba(0, 0, 0, 0.6);
+  --red: #ff6b5e;
+  --redwash: #2c1513;
+  --correct: #4b5058;
+}
+
+@theme inline {
+  --color-paper: var(--paper);
+  --color-wash: var(--wash);
+  --color-track: var(--track);
+  --color-line: var(--line);
+  --color-faint: var(--faint);
+  --color-muted: var(--muted);
+  --color-ink: var(--ink);
+  --color-scrim: var(--scrim);
+  --color-red: var(--red);
+  --color-redwash: var(--redwash);
+  --color-correct: var(--correct);
+  --font-sans: var(--font-geist-sans), "Geist", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-code: var(--font-geist-mono), "Geist Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    margin: 0;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+@keyframes drawer-slide {
+  from {
+    transform: translateX(24px);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+
+dialog.run-drawer {
+  background-color: var(--paper);
+  color: var(--ink);
+}
+
+dialog.run-drawer[open] {
+  animation: drawer-slide 180ms ease-out;
+}
+
+dialog.run-drawer::backdrop {
+  background-color: var(--scrim);
+}

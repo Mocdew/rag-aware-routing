@@ -15,7 +15,7 @@ from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
 from rag_router.gateway import MissingAPIKeyError, TieredGateway
 from rag_router.rag.pipeline import RAGPipeline
-from rag_router.routers import FixedTierRouter, HeuristicRAGPreviewRouter
+from rag_router.routers import FixedTierRouter, HeuristicRAGPreviewRouter, QueryOnlyRouter
 from rag_router.schemas import ModelTier, RetrievalFeatures
 
 console = Console()
@@ -183,11 +183,12 @@ def cmd_query(args: argparse.Namespace) -> int:
         console.print("[yellow]No vector index found; ingesting sample corpus automatically...[/yellow]")
         pipeline.ingest(persist=True)
 
-    router = (
-        HeuristicRAGPreviewRouter()
-        if args.router == "heuristic"
-        else FixedTierRouter(ModelTier(args.tier))
-    )
+    if args.router == "heuristic":
+        router = HeuristicRAGPreviewRouter()
+    elif args.router == "query-only":
+        router = QueryOnlyRouter()
+    else:
+        router = FixedTierRouter(ModelTier(args.tier))
 
     try:
         resp = pipeline.answer(args.question, router=router, top_k=args.top_k)
@@ -337,9 +338,9 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_query.add_argument(
         "--router",
-        choices=["fixed", "heuristic"],
+        choices=["fixed", "query-only", "heuristic"],
         default="fixed",
-        help="Use 'fixed' (--tier) or 'heuristic' (RAG-aware preview router)",
+        help="Use 'fixed' (--tier), 'query-only', or 'heuristic' (RAG-aware router)",
     )
     p_query.add_argument("--top-k", type=int, default=5, help="Number of chunks to retrieve")
     p_query.add_argument("--dry-run", action="store_true", help="Simulate LLM call without API spend")
@@ -371,7 +372,28 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_stats.set_defaults(func=cmd_stats)
 
+    p_serve = sub.add_parser("serve", help="Run the FastAPI gateway server for the web UI & API")
+    p_serve.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_serve.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
+    p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
+    p_serve.set_defaults(func=cmd_serve)
+
     return parser
+
+
+def cmd_serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    console.print(
+        f"Starting RAG-Aware Routing API on [bold cyan]http://{args.host}:{args.port}[/bold cyan]..."
+    )
+    uvicorn.run(
+        "rag_router.api:app",
+        host=args.host,
+        port=args.port,
+        reload=args.reload,
+    )
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:

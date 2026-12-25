@@ -66,7 +66,18 @@ uv run rag-router query "During a regional outage on a strict-residency Enterpri
 uv run rag-router stats
 ```
 
-### 4. Run tests & linter
+### 4. Launch the Benchmark UI & Live Gateway Playground
+```bash
+# Terminal 1 — Start the local FastAPI gateway (http://127.0.0.1:8000)
+uv run rag-router serve
+
+# Terminal 2 — Start the Next.js UI (http://localhost:3000)
+cd web
+npm install
+npm run dev
+```
+
+### 5. Run tests & linter
 ```bash
 uv run pytest
 uv run ruff check .

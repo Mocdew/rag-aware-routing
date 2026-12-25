@@ -58,6 +58,65 @@ class FixedTierRouter:
         )
 
 
+COMPLEX_QUERY_KEYWORDS = re.compile(
+    r"\b(compare|contrast|interact|trade-?off|synthesize|across|multi-region|jurisdiction|versus|vs\.?)\b",
+    re.IGNORECASE,
+)
+
+
+class QueryOnlyRouter:
+    """Retrieval-blind baseline router that inspects surface query text only.
+
+    Illustrates why query-only routers under-route concise multi-hop or weak-grounding
+    questions that look simple on the surface.
+    """
+
+    @property
+    def name(self) -> str:
+        return "query-only-rules"
+
+    def route(
+        self,
+        query: str,
+        retrieval_features: RetrievalFeatures | None = None,
+    ) -> RoutingDecision:
+        words = query.strip().split()
+        word_count = len(words)
+        has_complex_kw = bool(COMPLEX_QUERY_KEYWORDS.search(query))
+
+        if GREETING_PATTERN.match(query) or word_count <= 3:
+            return RoutingDecision(
+                tier=ModelTier.CHEAP,
+                reason="Greeting or ultra-short prompt routed to cheap tier (retrieval ignored).",
+            )
+
+        if word_count >= 26 or (word_count >= 18 and has_complex_kw):
+            return RoutingDecision(
+                tier=ModelTier.TOP,
+                reason=(
+                    f"Long/multi-clause prompt ({word_count} words, synthesis keyword={has_complex_kw}) "
+                    "-> top tier (retrieval ignored)."
+                ),
+            )
+
+        if word_count >= 15 or has_complex_kw:
+            return RoutingDecision(
+                tier=ModelTier.MID,
+                reason=(
+                    f"Moderate prompt length/keywords ({word_count} words) "
+                    "-> mid tier (retrieval ignored)."
+                ),
+            )
+
+        return RoutingDecision(
+            tier=ModelTier.CHEAP,
+            reason=(
+                f"Short surface query ({word_count} words, no complex keywords) "
+                "-> cheap tier without checking retrieval dispersion or grounding."
+            ),
+        )
+
+
 class HeuristicRAGPreviewRouter:
     """Preview rule + RAG-feature router foreshadowing Week 2's learned Router v3.
 
