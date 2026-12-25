@@ -11,7 +11,7 @@ from rag_router.schemas import ModelTier, TierPricing, TierSpec
 
 
 class Settings(BaseSettings):
-    """Centralized configuration for OpenRouter, model tiers, RAG index, and cost logs."""
+    """Centralized configuration for Groq / LiteLLM providers, model tiers, RAG index, and logs."""
 
     model_config = SettingsConfigDict(
         env_file=".env",
@@ -19,32 +19,36 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    # OpenRouter credentials & attribution
+    # Primary provider: Groq (free developer tier supported — https://console.groq.com/keys)
+    groq_api_key: str | None = None
+
+    # Optional secondary provider: OpenRouter
     openrouter_api_key: str | None = None
     or_site_url: str = "https://github.com/rag-aware-routing"
     or_app_name: str = "rag-aware-routing"
 
-    # Model slugs (LiteLLM format)
-    # Note: Qwen3.5-9B is OpenRouter's small hosted Qwen tier; swap to ollama/qwen3:4b for local Ollama.
-    tier_cheap_model: str = "openrouter/qwen/qwen3.5-9b"
-    tier_mid_model: str = "openrouter/anthropic/claude-haiku-5.5"
-    tier_top_model: str = "openrouter/anthropic/claude-sonnet-5.6"
+    # Model slugs (LiteLLM format) — ordered strictly by capability (20B MoE -> 27B Dense -> 120B Flagship)
+    tier_cheap_model: str = "groq/openai/gpt-oss-20b"
+    tier_mid_model: str = "groq/qwen/qwen3.8-27b"
+    tier_top_model: str = "groq/openai/gpt-oss-120b"
 
-    # Fallback per-1M-token USD pricing (verified against OpenRouter /api/v1/models)
-    tier_cheap_input_usd_per_1m: float = 0.085
-    tier_cheap_output_usd_per_1m: float = 0.125
+    # Per-1M-token USD monotonic reference pricing (used to quantify routing cost savings vs Always-TOP)
+    tier_cheap_input_usd_per_1m: float = 0.08
+    tier_cheap_output_usd_per_1m: float = 0.30
 
-    tier_mid_input_usd_per_1m: float = 0.10
-    tier_mid_output_usd_per_1m: float = 0.50
+    tier_mid_input_usd_per_1m: float = 0.30
+    tier_mid_output_usd_per_1m: float = 1.00
 
-    tier_top_input_usd_per_1m: float = 2.00
-    tier_top_output_usd_per_1m: float = 10.00
+    tier_top_input_usd_per_1m: float = 1.00
+    tier_top_output_usd_per_1m: float = 4.00
 
-    # Generation defaults
+    # Generation & Groq free-tier rate-limit resilience defaults
     default_max_tokens: int = 768
     default_temperature: float = 0.1
+    max_retries_on_rate_limit: int = 4
+    rate_limit_base_delay_s: float = 2.0
 
-    # RAG & embedding settings
+    # RAG & embedding settings (FastEmbed runs 100% locally via ONNX — zero API cost)
     embedding_backend: Literal["fastembed", "openrouter", "tfidf"] = "fastembed"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     default_top_k: int = 5
@@ -55,6 +59,10 @@ class Settings(BaseSettings):
     cost_log_path: Path = Path("logs/cost_log.jsonl")
     vector_index_dir: Path = Path("data/index")
     corpus_path: Path = Path("data/sample_corpus/corpus.jsonl")
+
+    def has_valid_groq_key(self) -> bool:
+        key = (self.groq_api_key or "").strip()
+        return bool(key) and key != "gsk_your_key_here"
 
     def has_valid_openrouter_key(self) -> bool:
         key = (self.openrouter_api_key or "").strip()

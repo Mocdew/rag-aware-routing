@@ -1,4 +1,4 @@
-"""Command-line interface for Week 1 RAG-aware routing foundation."""
+"""Command-line interface for RAG-aware LLM routing (Groq + LiteLLM + FAISS)."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
+import httpx
 from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
@@ -29,13 +30,14 @@ def _build_settings(embedding_backend: str | None = None) -> Settings:
 
 def cmd_tiers(args: argparse.Namespace) -> int:
     settings = _build_settings()
-    table = Table(title="Configured Model Tiers (LiteLLM / OpenRouter)")
+    table = Table(title="Configured Model Tiers (LiteLLM / Groq)")
     table.add_column("Tier", style="bold cyan")
     table.add_column("LiteLLM Model Slug", style="white")
-    table.add_column("Input ($ / 1M tok)", justify="right", style="green")
-    table.add_column("Output ($ / 1M tok)", justify="right", style="green")
+    table.add_column("Ref Input ($ / 1M tok)", justify="right", style="green")
+    table.add_column("Ref Output ($ / 1M tok)", justify="right", style="green")
 
-    for tier, spec in settings.all_tiers().items():
+    tiers = settings.all_tiers()
+    for tier, spec in tiers.items():
         table.add_row(
             tier.value.upper(),
             spec.model,
@@ -43,12 +45,83 @@ def cmd_tiers(args: argparse.Namespace) -> int:
             f"${spec.pricing.output_usd_per_1m:.4f}",
         )
     console.print(table)
-    key_status = (
+
+    groq_status = (
         "[bold green]Configured[/bold green]"
-        if settings.has_valid_openrouter_key()
-        else "[bold yellow]Not configured (use .env or --dry-run)[/bold yellow]"
+        if settings.has_valid_groq_key()
+        else "[bold yellow]Not configured (add GROQ_API_KEY to .env or use --dry-run)[/bold yellow]"
     )
-    console.print(f"OpenRouter API Key: {key_status} | Embedding backend: [cyan]{settings.embedding_backend}[/cyan]")
+    status_parts = [f"Groq API Key: {groq_status}"]
+    if any(spec.model.startswith("openrouter/") for spec in tiers.values()):
+        or_status = (
+            "[bold green]Configured[/bold green]"
+            if settings.has_valid_openrouter_key()
+            else "[bold yellow]Not configured[/bold yellow]"
+        )
+        status_parts.append(f"OpenRouter API Key: {or_status}")
+    status_parts.append(f"Embedding backend: [cyan]{settings.embedding_backend}[/cyan]")
+    console.print(" | ".join(status_parts))
+    return 0
+
+
+def cmd_groq_models(args: argparse.Namespace) -> int:
+    """Query Groq's /openai/v1/models endpoint to list live models enabled on this API key."""
+    settings = _build_settings()
+    if not settings.has_valid_groq_key():
+        console.print(
+            "[bold red]Error:[/bold red] GROQ_API_KEY is not set in .env. "
+            "Create a free key at https://console.groq.com/keys first."
+        )
+        return 1
+
+    key = (settings.groq_api_key or "").strip()
+    try:
+        resp = httpx.get(
+            "https://api.groq.com/openai/v1/models",
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=15.0,
+        )
+        resp.raise_for_status()
+    except httpx.HTTPError as exc:
+        console.print(f"[bold red]Failed to query Groq models API:[/bold red] {exc}")
+        return 1
+
+    data = resp.json().get("data", [])
+    configured_raw = {
+        spec.model.removeprefix("groq/")
+        for spec in settings.all_tiers().values()
+        if spec.model.startswith("groq/")
+    }
+
+    table = Table(title=f"Available Groq Models on Your Account ({len(data)} found)")
+    table.add_column("Groq Model ID", style="white")
+    table.add_column("LiteLLM Slug", style="cyan")
+    table.add_column("Owner", style="dim")
+    table.add_column("Context Window", justify="right", style="green")
+    table.add_column("Active Tier?", justify="center")
+
+    for item in sorted(data, key=lambda m: str(m.get("id", ""))):
+        if item.get("active") is False:
+            continue
+        mid = str(item.get("id", ""))
+        ctx = item.get("context_window")
+        marker = "[bold green]YES[/bold green]" if mid in configured_raw else ""
+        table.add_row(
+            mid,
+            f"groq/{mid}",
+            str(item.get("owned_by", "")),
+            f"{ctx:,}" if isinstance(ctx, int) else "-",
+            marker,
+        )
+
+    console.print(table)
+    missing = configured_raw - {str(m.get("id", "")) for m in data if m.get("active") is not False}
+    if missing:
+        console.print(
+            "[bold yellow]Warning:[/bold yellow] Configured tier model(s) not returned by your Groq org: "
+            + ", ".join(f"groq/{m}" for m in sorted(missing))
+            + "\nUpdate TIER_CHEAP_MODEL / TIER_MID_MODEL / TIER_TOP_MODEL in .env to any active slug above."
+        )
     return 0
 
 
@@ -143,7 +216,7 @@ def cmd_query(args: argparse.Namespace) -> int:
         f"([dim]{gen.model}[/dim])\n"
         f"Reason: {resp.routing_reason}\n"
         f"Tokens: prompt={gen.prompt_tokens}, completion={gen.completion_tokens}, total={gen.total_tokens} | "
-        f"Cost: [bold green]${gen.total_cost_usd:.6f}[/bold green] ({gen.cost_source}) | "
+        f"Ref Cost: [bold green]${gen.total_cost_usd:.6f}[/bold green] ({gen.cost_source}) | "
         f"Latency: RAG={resp.retrieval.latency_ms:.1f}ms, LLM={gen.latency_ms:.1f}ms"
     )
     console.print(Panel(gen.text, title="Answer", subtitle="DRY-RUN" if gen.dry_run else "LIVE"))
@@ -164,7 +237,7 @@ def cmd_compare_tiers(args: argparse.Namespace) -> int:
     table.add_column("Tier", style="bold cyan")
     table.add_column("Model", style="white")
     table.add_column("Tokens (in/out)", justify="right")
-    table.add_column("Cost (USD)", justify="right", style="bold green")
+    table.add_column("Ref Cost (USD)", justify="right", style="bold green")
     table.add_column("LLM Latency", justify="right")
     table.add_column("Answer Preview", style="dim")
 
@@ -221,7 +294,7 @@ def cmd_stats(args: argparse.Namespace) -> int:
     console.print(table)
     console.print(
         f"Total Requests: [bold]{summary.total_requests}[/bold] | "
-        f"Actual Spend: [bold green]${summary.actual_cost_usd:.6f}[/bold green] | "
+        f"Actual Ref Spend: [bold green]${summary.actual_cost_usd:.6f}[/bold green] | "
         f"Counterfactual Always-TOP: [bold yellow]${summary.always_top_cost_usd:.6f}[/bold yellow] | "
         f"Saved vs TOP: [bold cyan]${summary.savings_vs_top_usd:.6f} ({summary.savings_vs_top_pct:.1f}%)[/bold cyan]"
     )
@@ -231,12 +304,18 @@ def cmd_stats(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="rag-router",
-        description="Cost-Aware LLM Routing for RAG (LiteLLM + OpenRouter + FAISS)",
+        description="Cost-Aware LLM Routing for RAG (LiteLLM + Groq + FAISS)",
     )
     sub = parser.add_subparsers(dest="command", required=True)
 
     p_tiers = sub.add_parser("tiers", help="Show configured model tiers and pricing")
     p_tiers.set_defaults(func=cmd_tiers)
+
+    p_groq = sub.add_parser(
+        "groq-models",
+        help="List live Groq models available on your GROQ_API_KEY and verify tier slugs",
+    )
+    p_groq.set_defaults(func=cmd_groq_models)
 
     p_ingest = sub.add_parser("ingest", help="Chunk, embed, and index the document corpus")
     p_ingest.add_argument("--corpus", type=str, default=None, help="Path to JSONL corpus")
