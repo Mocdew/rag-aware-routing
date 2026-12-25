@@ -89,3 +89,7 @@ uv run ruff check .
 - [ ] **Week 2 — Dataset & Learned Routers:** 300–500 query benchmark (easy / single-doc / multi-hop HotpotQA + synthetic corpus queries), oracle tier labeling via LLM judge, Router v1 (rules), Router v2 (TF-IDF/embeddings + Logistic Regression), Router v3 (RAG-aware classifier).
 - [ ] **Week 3 — 3-Tier Cascade & Cost-Quality Frontier:** Confidence/faithfulness checker for `cheap -> mid -> top` escalation, threshold sweep across 5 strategies, and Pareto cost-vs-quality frontier chart.
 - [ ] **Week 4 — Ship:** FastAPI gateway endpoint, Dockerfile, deployment, and benchmark write-up.
+
+## License
+
+Released under the [MIT License](LICENSE).
