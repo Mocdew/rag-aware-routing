@@ -12,11 +12,21 @@ from rich.console import Console
 from rich.panel import Panel
 from rich.table import Table
 
+from rag_router import cli_benchmark
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
-from rag_router.gateway import MissingAPIKeyError, TieredGateway
+from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
 from rag_router.rag.pipeline import RAGPipeline
-from rag_router.routers import FixedTierRouter, HeuristicRAGPreviewRouter, QueryOnlyRouter
+from rag_router.routers import (
+    BaseRouter,
+    FixedTierRouter,
+    HeuristicRAGPreviewRouter,
+    QueryMLRouter,
+    QueryOnlyRouter,
+    RAGAwareRouter,
+    RuleBasedRouter,
+)
+from rag_router.routers.artifacts import DEFAULT_MODELS_DIR
 from rag_router.schemas import ModelTier, RetrievalFeatures
 
 console = Console()
@@ -175,8 +185,29 @@ def _render_retrieval_features(features: RetrievalFeatures) -> None:
     console.print(ft)
 
 
+def _build_router(args: argparse.Namespace, settings: Settings) -> BaseRouter:
+    models_dir = Path(args.models_dir)
+    if args.router == "v1":
+        return RuleBasedRouter()
+    if args.router == "v2":
+        return QueryMLRouter.load(models_dir)
+    if args.router == "v3":
+        return RAGAwareRouter.load(models_dir)
+    if args.router == "heuristic":
+        return HeuristicRAGPreviewRouter(settings.embedding_backend)
+    if args.router == "query-only":
+        return QueryOnlyRouter()
+    return FixedTierRouter(ModelTier(args.tier))
+
+
 def cmd_query(args: argparse.Namespace) -> int:
     settings = _build_settings(args.backend)
+    try:
+        router = _build_router(args, settings)
+    except (FileNotFoundError, RuntimeError) as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        return 1
+
     gateway = TieredGateway(settings=settings, dry_run=args.dry_run)
     pipeline = RAGPipeline(settings=settings, gateway=gateway)
 
@@ -184,16 +215,9 @@ def cmd_query(args: argparse.Namespace) -> int:
         console.print("[yellow]No vector index found; ingesting sample corpus automatically...[/yellow]")
         pipeline.ingest(persist=True)
 
-    if args.router == "heuristic":
-        router = HeuristicRAGPreviewRouter(settings.embedding_backend)
-    elif args.router == "query-only":
-        router = QueryOnlyRouter()
-    else:
-        router = FixedTierRouter(ModelTier(args.tier))
-
     try:
         resp = pipeline.answer(args.question, router=router, top_k=args.top_k)
-    except MissingAPIKeyError as exc:
+    except (MissingAPIKeyError, DailyQuotaExceededError) as exc:
         console.print(f"[bold red]Error:[/bold red] {exc}")
         return 1
 
@@ -256,7 +280,7 @@ def cmd_compare_tiers(args: argparse.Namespace) -> int:
                 f"{g.latency_ms:.1f} ms",
                 preview,
             )
-    except MissingAPIKeyError as exc:
+    except (MissingAPIKeyError, DailyQuotaExceededError) as exc:
         console.print(f"[bold red]Error:[/bold red] {exc}")
         return 1
 
@@ -339,11 +363,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_query.add_argument(
         "--router",
-        choices=["fixed", "query-only", "heuristic"],
+        choices=["fixed", "query-only", "heuristic", "v1", "v2", "v3"],
         default="fixed",
-        help="Use 'fixed' (--tier), 'query-only', or 'heuristic' (RAG-aware router)",
+        help="fixed (--tier), query-only, heuristic, v1 (rules), v2 (query ML) or v3 (RAG-aware ML)",
     )
-    p_query.add_argument("--top-k", type=int, default=5, help="Number of chunks to retrieve")
+    p_query.add_argument(
+        "--models-dir", default=str(DEFAULT_MODELS_DIR), help="Trained v2/v3 models"
+    )
+    p_query.add_argument("--top-k", type=int, default=None, help="Chunks to retrieve (default: 8)")
     p_query.add_argument("--dry-run", action="store_true", help="Simulate LLM call without API spend")
     p_query.add_argument(
         "--backend",
@@ -355,7 +382,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_cmp = sub.add_parser("compare-tiers", help="Send one RAG query across all 3 tiers and log costs")
     p_cmp.add_argument("question", type=str, help="User query string")
-    p_cmp.add_argument("--top-k", type=int, default=5, help="Number of chunks to retrieve")
+    p_cmp.add_argument("--top-k", type=int, default=None, help="Chunks to retrieve (default: 8)")
     p_cmp.add_argument("--dry-run", action="store_true", help="Simulate LLM calls offline")
     p_cmp.add_argument(
         "--backend",
@@ -388,6 +415,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
     p_serve.set_defaults(func=cmd_serve)
+
+    cli_benchmark.register(sub)
 
     return parser
 

@@ -43,15 +43,16 @@ class Settings(BaseSettings):
     tier_top_output_usd_per_1m: float = 4.00
 
     # Generation & Groq free-tier rate-limit resilience defaults
-    default_max_tokens: int = 768
+    default_max_tokens: int = 2048  # gpt-oss models spend part of this on hidden reasoning
     default_temperature: float = 0.1
     max_retries_on_rate_limit: int = 4
     rate_limit_base_delay_s: float = 2.0
+    tier_tokens_per_minute: int = 8000  # Groq free-tier TPM per model; paces the labeling runner
 
     # RAG & embedding settings (FastEmbed runs 100% locally via ONNX — zero API cost)
     embedding_backend: Literal["fastembed", "openrouter", "tfidf"] = "fastembed"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
-    default_top_k: int = 5
+    default_top_k: int = 8
     chunk_size_chars: int = 700
     chunk_overlap_chars: int = 120
 

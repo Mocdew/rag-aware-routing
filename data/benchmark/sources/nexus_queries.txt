@@ -1,0 +1,373 @@
+# Hand-reviewed query source for the NexusCloud part of the benchmark (compiled by `rag-router build-dataset`).
+# @doc_id starts a single-document block. Row formats:
+#   E|paragraph|query|reference answer|required facts (";" = AND, "~" = alternatives)
+#   M|paragraph|query|reference answer
+@auth-01
+E|1|What prefix do production API keys use?|Production keys start with `nx_live_`.|nx_live_
+E|2|How often are API keys rotated by default on Enterprise accounts?|Every 90 days.|90
+E|3|How long do OAuth2 client-credentials tokens last?|15 minutes.|15
+M|2|A production key leaked an hour ago and I just revoked it in the console. How long could edge locations still honor it, and what could I have done beforehand to limit what the key could do?|Revocation invalidates cached edge tokens across all PoPs within 15 seconds. Restricting the key to granular scopes (such as payments:read) would have limited the damage.
+M|1|If my integration tests use a sandbox key, will they charge anyone or call my external webhooks, and how can I tell that key apart from a production one?|No. Sandbox keys never trigger real charges or external webhooks. They use the prefix nx_test_, while production keys use nx_live_.
+M|3|We have a backend service calling the API with no human involved. Should it use a static secret key, and if not, what is recommended and how does the credential get sent?|Short-lived OAuth2 client-credentials tokens with a 15-minute TTL are recommended over static secret keys. The token is sent as a Bearer token in the Authorization header.
+M|2|A reporting job only needs to read payments and create ledger exports. Which scopes should its key have, and which listed scopes should it not get?|It needs payments:read and ledger:export. It should not get payments:write or webhooks:manage.
+@limits-02
+E|1|How many requests per minute does the Starter plan allow?|60 requests per minute.|60
+E|1|What is the burst cap on the Pro plan?|150 requests.|150
+E|2|Which HTTP status code is returned when a workspace exceeds its rate limit?|HTTP 429 Too Many Requests.|429
+M|2|On the Starter plan, how many ledger export calls could I make in one minute at the sustained rate if I made no other requests?|12 calls. Starter allows 60 requests per minute and each /v1/ledger/exports call consumes 5 tokens, so 60 / 5 = 12.
+M|3|Our Starter workspace had a 60-second spike at double our normal limit and got 429s. Would the same thing have happened on Pro?|Probably not, provided daily burst credits were available: Pro and Enterprise accrue burst credits that absorb 2x spikes for up to 90 seconds without 429s. Starter does not accrue them.
+M|2|My client got throttled. Which headers tell it when to try again, and how do their formats differ?|Retry-After gives a wait in seconds, while X-RateLimit-Reset gives a Unix epoch timestamp.
+M|1|How many times higher is the Enterprise baseline rate than Pro and than Starter?|Enterprise is 3,000 RPM: 5 times Pro (600 RPM) and 50 times Starter (60 RPM).
+@billing-03
+E|1|How much does the Pro plan cost per month?|$49 per month.|49
+E|2|What is the starting price of an Enterprise contract?|$950 per month.|950
+E|1|How many API calls per month are free on Starter?|Up to 10,000 API calls.|10000~10k
+M|1|What would a Pro workspace pay in a month where it made 750,000 API calls?|$69. Pro is $49 with 500,000 calls included; the 250,000 extra calls cost 25 x $0.80 = $20.
+M|3|Our card failed on the invoice date and we have not fixed it. What happens over the following week and after it?|There is a 7-day grace window with three automated payment retries. After that, write endpoints are throttled to read-only mode.
+M|2|We settle in Naira and worry about exchange rates moving before our invoice. What options do we have?|Workspaces settling in NGN can lock the invoice FX rate 48 hours before the billing cycle closes, or pay directly via local bank transfer.
+M|1|At what monthly call volume does a Pro bill reach $89, and when in the month is it charged?|1,000,000 calls: $40 of overage at $0.80 per 10,000 is 500,000 extra calls on top of the included 500,000. Billing happens on the 1st of each month.
+@webhooks-04
+E|1|Which header contains the webhook signature?|X-Nexus-Signature.|x-nexus-signature
+E|2|How many times does NexusCloud retry a failed webhook delivery?|Up to 8 times.|8~eight
+E|3|How long do events stay in the Dead-Letter Queue?|14 days.|14
+M|1|A webhook arrives with a valid signature, but its timestamp is 7 minutes old. Should my endpoint accept it, and why?|No. Consumers should reject payloads older than 5 minutes to prevent replay attacks, even when the signature is valid.
+M|2|My endpoint returns HTTP 400 for a payload it does not understand. Based on the documented retry conditions, is that listed as a trigger for retries, and what are the triggers?|No, HTTP 400 is not among the listed triggers. Retries happen when the endpoint times out or returns HTTP 5xx or 429.
+M|2|How long after the first failure would the fourth retry happen, ignoring jitter?|About 42.5 minutes: 30 seconds + 2 minutes + 10 minutes + 30 minutes.
+M|3|Our endpoint was down for three days and is now marked degraded. Did we lose the events, and is it safe to replay them without processing duplicates?|No, events are kept in the Dead-Letter Queue for 14 days. Replays preserve the original event_id, so consumers can deduplicate on it.
+@sla-05
+E|1|What monthly uptime does the Enterprise SLA guarantee?|99.95%.|99.95
+E|3|How many days do I have to submit an SLA credit claim?|30 days after incident resolution.|30
+E|2|What credit applies when Enterprise uptime falls below 95.0%?|A 50% monthly invoice credit.|50
+M|2|An Enterprise customer paying $2,000 a month had 98.7% uptime. How much credit do they qualify for?|$500. Uptime below 99.0% (but not below 95.0%) qualifies for a 25% credit, and 25% of $2,000 is $500.
+M|1|We are on Pro and uptime last month was 99.5%. Was the target missed, and do we get money back?|The 99.9% Pro target was missed, but Pro workspaces get no financial credits.
+M|3|Maintenance announced one day in advance took the API down for an hour. Does the scheduled maintenance exclusion apply?|No. The exclusion only covers scheduled maintenance announced 72 hours in advance, so one day of notice does not meet it.
+M|1|For one minute, 3% of our valid requests returned HTTP 503. Does that minute count as downtime under the SLA?|No. Downtime counts only 1-minute intervals where the 502/503/504 error rate exceeds 5% of valid traffic.
+@idempotency-06
+E|1|How long are idempotency keys stored?|24 hours.|24
+E|1|What is the maximum length of an Idempotency-Key?|128 ASCII characters.|128
+E|3|Which error code is returned when a duplicate request arrives while the first is still in flight?|HTTP 409 with code idempotency_in_progress.|409~idempotency_in_progress
+M|2|I retried a payment with the same idempotency key but corrected the amount first. What will the server do?|It rejects the request with HTTP 422 Unprocessable Entity, because the same key was reused with a different payload within 24 hours.
+M|1|If I reuse the same idempotency key on two different endpoints in the same workspace, will they collide?|No. Responses are keyed by workspace_id, endpoint and idempotency_key together, so different endpoints do not collide.
+M|2|I retried an identical request 30 hours after the original with the same key. Will I get the original response replayed?|No, not guaranteed: stored responses are kept for only 24 hours, so after 30 hours the request would be treated as new and could execute again.
+M|3|Two workers sent the same request at the same moment. One succeeded and the other got a 409. What does it mean, and what should the second worker do?|The first request was still in flight (code idempotency_in_progress). The second worker should wait 500ms and retry.
+@residency-07
+E|1|Which city hosts the eu-west-1 region?|Frankfurt.|frankfurt
+E|2|Which Enterprise flag keeps logs and backups inside the primary region?|The strict-residency flag.|strict-residency~strict residency
+E|3|How long is the maintenance window for migrating a workspace between regions?|15 to 45 minutes.|15;45
+M|2|Without strict-residency enabled, which of our data could leave our region and which stays put?|Audit logs and anonymized routing telemetry may be aggregated globally. Customer PII and transaction ledgers stay pinned to the chosen region.
+M|1|Our auditor asks how customer PII is encrypted at rest and where the keys live. What do we answer?|PII uses envelope encryption with AES-256-GCM, backed by regional KMS keys, and stays pinned to the chosen region.
+M|3|Can we move our live workspace from us-east-1 to eu-west-1 without any interruption?|No. Migrating requires a scheduled maintenance window of 15 to 45 minutes while ledger partitions are snapshotted and verified.
+M|2|We are on Pro and want Dead-Letter Queue payloads confined to our region. Is that possible on our plan?|No. That confinement comes from the strict-residency flag, which is an Enterprise option.
+@failover-08
+E|1|How many availability zones does each region use?|Three.|three~3
+E|1|How quickly does DNS failover shift edge gateways?|Within 60 seconds.|60
+E|2|Which error code do paused write endpoints return for an isolated region?|HTTP 503 with region_isolated.|region_isolated~503
+M|2|Our workspace has strict-residency enabled and our whole region goes down. Will we fail over to another region, and what will clients see?|No, strict-residency workspaces do not fail over cross-region because it would replicate PII outside the jurisdiction. Write endpoints pause with HTTP 503 (region_isolated) until quorum recovers.
+M|1|If one availability zone is lost, how much committed ledger data could be lost, and why?|None. Ledger replication across the three zones is synchronous, so RPO is 0.
+M|3|During an outage on NexusCloud's side, do failed webhook attempts use up our retry budget?|No. Webhook retry timers are frozen during a NexusCloud-side regional outage so downtime does not use up the 8 attempts.
+M|2|Why does NexusCloud pause writes instead of failing over for strict-residency customers, and when do writes resume?|Failing over would replicate PII outside the mandated jurisdiction. Writes resume when intra-region quorum recovers.
+@sdk-09
+E|1|What is the minimum Python version for the official SDK?|Python 3.10.|3.10
+E|1|What is the default SDK timeout?|15 seconds.|15
+E|2|Which argument disables automatic retries in the SDK?|max_retries=0.|max_retries
+M|1|Our Python script hit a 500 error and the SDK did not retry it. Is that expected given the documented defaults?|Yes. By default the SDK retries HTTP 429 and 503 responses (and network retries), up to 3 times. HTTP 500 is not in the documented retry list.
+M|2|When the SDK is rate limited, how does it decide how long to wait?|It honors the server's Retry-After header first and falls back to exponential backoff.
+M|3|What four things must I pass to the SDK's built-in webhook signature check?|The payload bytes, the signature header, the timestamp header and the secret.
+M|1|Do I need to generate idempotency keys myself for the SDK's network retries, and can I use the SDK in async code?|No, the SDK automatically attaches a fresh UUIDv4 Idempotency-Key on network retries. Yes, it supports both synchronous and asyncio clients.
+@support-10
+E|1|What is the support email address?|support@nexuscloud.dev.|support@nexuscloud.dev
+E|2|What is the Severity-1 response time for Enterprise customers?|15 minutes.|15
+E|3|Where is the platform live status published?|status.nexuscloud.dev.|status.nexuscloud.dev
+M|1|We are on Pro and opened a ticket at 22:00 UTC on a Friday. Does the 12-hour target mean we hear back Saturday morning?|No. The Pro 12-hour target applies during Monday to Friday, 08:00-20:00 UTC, so weekend hours are not covered.
+M|2|What support do Enterprise customers get during an outage that Pro customers do not?|24/7/365 PagerDuty-backed incident escalation with a 15-minute response SLA for Severity-1 outages, plus a dedicated Slack Connect channel.
+M|1|How do response times compare between Starter and Pro tickets?|Starter gets best-effort responses within 2 business days. Pro has a 12-hour response target during Monday to Friday 08:00-20:00 UTC.
+M|3|After an outage, where can we find the root cause write-up and past uptime numbers, and do we need an account?|Post-mortems and historical uptime are published publicly at status.nexuscloud.dev, so no account is needed.
+@sandbox-11
+E|1|When is sandbox data wiped?|Every Sunday at 02:00 UTC.|sunday
+E|2|Which test card number always declines?|4000 0000 0000 0002.|4000 0000 0000 0002~4000000000000002
+E|1|What is the sandbox rate limit?|30 requests per minute.|30
+M|1|We are on Enterprise and want to load test at 500 requests per minute in the sandbox. Will that work?|No. Sandbox traffic is limited to 30 requests per minute on every plan, including Enterprise.
+M|3|How does the handling of a failed webhook differ between sandbox and production?|Failed sandbox deliveries are retried only twice instead of following the production schedule, and sandbox events never enter the Dead-Letter Queue.
+M|2|I want to check how my app copes with a slow payment that still succeeds or fails later. What should I send in the sandbox?|Use an amount ending in .13, which simulates a 30-second processing delay.
+M|1|I created sandbox fixtures on Saturday and they were gone on Monday. What happened?|Sandbox data is wiped every Sunday at 02:00 UTC.
+@pagination-12
+E|1|What is the default page size for list endpoints?|25 records.|25
+E|1|What is the maximum page size?|200 records.|200
+E|2|How long is a pagination cursor valid?|30 minutes.|30
+M|2|My sync job paused for 45 minutes halfway through a list and now gets HTTP 410. Why, and how do I recover?|The cursor expired; cursors last 30 minutes. The client must restart from the first page.
+M|1|I need to fetch 1,000 records. What is the smallest number of requests, and how will I know I have reached the end?|5 requests with limit=200. next_cursor is null on the final page.
+M|3|Can we still use offset pagination to reach record 15,000?|No. Offset pagination was removed in API version 2025-03, and workspaces pinned to an older version can only go up to an offset of 10,000.
+M|2|I changed the status filter partway through paging and got a 400 error. What is wrong?|The cursor was reused with a different filter, which returns code cursor_filter_mismatch. Start again without the old cursor.
+@errors-13
+E|2|Which status code means the API key is missing or invalid?|HTTP 401.|401
+E|1|Which field in the error envelope should integrations branch on?|The code field.|code
+E|3|Which status code is returned for a feature not enabled in the workspace's region?|HTTP 501.|501
+M|2|I am sure a payment exists, but the API returns 404 with my key. What could explain this other than a wrong ID?|The payment may belong to another workspace. NexusCloud returns 404 rather than 403 for cross-workspace lookups to avoid leaking that records exist.
+M|3|Is it safe to retry after a 500 and after a 501?|A 500 is safe to retry only if the request carried an Idempotency-Key. A 501 should never be retried.
+M|1|Our code matches on the text of the error message and broke last week. What did we do wrong?|The message field is for humans and may change without notice. Integrations should branch only on code.
+M|2|What is the difference between receiving a 401 and a 403?|401 means the key is missing or invalid. 403 means the key is valid but lacks the required scope.
+@refunds-14
+E|1|How many days after payment can a refund be issued?|180 days.|180
+E|1|How many partial refunds are allowed per payment?|10.|10~ten
+E|2|How quickly do bank transfer refunds settle?|Within 2 business days.|2~two
+M|2|I refunded half of a payment two hours after capturing it. Do I get the processing fee back?|No. The fee is returned only when a payment is refunded in full within 24 hours of capture, and this was a partial refund.
+M|3|Our balance was empty when we issued a refund and it is stuck in pending_funds. What happens if we do nothing for two weeks?|It is retried daily for 7 days and then marked failed. You would need to fund the balance and create a new refund.
+M|1|A payment of $100 already has partial refunds of $60 and $30. What is the largest refund I can still issue?|$10, because total refunds cannot exceed the captured amount.
+M|2|Which refund reaches a customer sooner, card or bank transfer, and by how much at best and worst?|Bank transfer, within 2 business days. Cards take 5 to 10 business days, so about 3 to 8 business days longer.
+@payouts-15
+E|1|What is the default payout schedule?|T+2 business days.|t+2~two business days~2 business days
+E|2|What is the minimum payout amount?|$10 or its local equivalent.|10
+E|1|What fee is charged for instant payouts?|1%, capped at $25 per payout.|1%
+M|1|What would an instant payout of $4,000 cost, and why is it not $40?|$25. The fee is 1%, but it is capped at $25 per payout.
+M|3|I changed our bank details this morning and need an instant payout today. Is that possible?|No. Changing bank details triggers a 48-hour security hold on all payouts, including instant payouts.
+M|1|We have processed payments for 60 days with a dispute rate of 0.2%. Can we get T+1 payouts?|Not yet. The dispute rate qualifies (below 0.5%), but at least 90 days of processing history is required.
+M|3|A bank rejected our payout. Where is the money, and will the next automatic payout go out as usual?|The funds return to the workspace balance within 3 business days. Automatic payouts are paused until an admin confirms the bank details.
+@disputes-16
+E|1|How much is the dispute fee?|$15.|15
+E|1|How many days do merchants have to submit dispute evidence?|9 calendar days.|9~nine
+E|2|What is the maximum size of a single evidence file?|5 MB.|5
+M|1|We lost a dispute over a $200 payment. What is the total we were debited, and would winning have changed the fee?|$215: the $200 amount plus a $15 dispute fee. Had we won, the fee would have been refunded.
+M|2|I uploaded dispute evidence yesterday but forgot a receipt. Can I add it before the deadline?|No. Evidence can be submitted only once and cannot be edited afterwards.
+M|3|Our dispute rate was 1.1% last month, 0.7% the month before. Are we placed in the monitoring program?|No. The program requires a rate above 0.9% for two consecutive months, and only one month exceeded it.
+M|3|We are in the monitoring program. What does it cost us, and how do we get out?|It adds a 5% rolling reserve held for 90 days. The reserve is lifted after three consecutive months below 0.65%.
+@roles-17
+E|1|Which role can delete a workspace?|Only the Owner.|owner
+E|3|How many members can a Pro workspace have?|20.|20~twenty
+E|3|What is the maximum number of custom roles?|25 per workspace, on Enterprise.|25
+M|2|A Finance team member needs to refund $1,500. Can they do it alone?|No. Finance members can refund up to $1,000 without approval; larger refunds require an Admin.
+M|2|What can a Developer do with API keys without anyone's approval, and where do they need sign-off?|They can create sandbox keys on their own. Creating production keys needs Admin approval.
+M|1|Can we have two Owners so that either founder can transfer the workspace?|No. Each workspace has exactly one Owner, and only the Owner can transfer ownership.
+M|3|We have 12 people and want a custom role for contractors. Which plan do we need?|Enterprise. Pro would fit 12 members (limit 20), but custom roles are available only on Enterprise.
+@sso-18
+E|1|How much does the SSO add-on cost on Pro?|$99 per month.|99
+E|2|How long do console sessions last by default?|12 hours.|12
+E|1|Which plan includes SCIM provisioning?|Enterprise only.|enterprise
+M|3|We removed an engineer through SCIM. Is all of their access gone?|Not entirely. Console sessions end within 5 minutes, but API keys they created stay active until an Admin revokes them.
+M|2|SSO enforcement is on and our identity provider is down. Can anyone still sign in?|Yes, only the Owner, who keeps a break-glass login protected by a hardware key. Password logins are blocked for everyone else.
+M|2|I left the console open during a 45-minute meeting and was signed out, though sessions last 12 hours. Why?|Sessions also end after 30 minutes of inactivity.
+M|1|We are on Pro and want both SAML login and automatic user provisioning. What is possible?|SAML SSO is available on Pro as a $99/month add-on. SCIM provisioning is available only on Enterprise.
+@audit-19
+E|1|How long are audit logs kept on Enterprise?|7 years.|7~seven
+E|2|How many rows can a manual audit log CSV export contain?|50,000 rows.|50000~50k
+M|1|A rogue Owner wants to hide a role change. Could they remove it from the audit log?|No. Audit entries are immutable and cannot be deleted, even by the Owner. Role changes are recorded.
+M|3|What are the performance and billing effects of turning on read auditing for 2 million reads a month?|It adds about 15 ms to each request and costs $20 (2,000,000 / 10,000 x $0.10). It is available on Enterprise.
+M|2|We use Datadog and are on Pro. Can audit events stream there automatically?|No. Streaming to S3, Splunk or Datadog is for Enterprise. Pro can export audit logs manually as CSV, up to 50,000 rows per export.
+M|1|A Starter workspace needs to investigate a login from six weeks ago. Will the audit log still have it?|No. Starter keeps audit logs for 30 days.
+@exports-20
+E|1|Which scope is required to create ledger exports?|ledger:export.|ledger:export
+E|2|How long does an export download link last?|24 hours.|24
+M|1|I need three full years of ledger data. Can one export request cover it?|No. Each request can cover at most 366 days, so at least three requests are needed.
+M|2|My export link expired three days ago. Do I have to pay for or rerun the export?|No. Generating a new link for an existing export is free for 7 days, after which the file is deleted.
+M|3|I am well under my per-minute limit, but my fourth simultaneous export returned HTTP 429. Why?|A workspace can run only 3 exports concurrently (10 on Enterprise). The code is export_concurrency_exceeded, and this limit is separate from the per-minute limiter.
+M|2|How do I find out that an export is done, and how long should I expect to wait?|Exports are asynchronous and usually finish within 15 minutes. The export.ready event is sent with a download link.
+M|1|Can I get a ledger export as an Excel file, and what permission does my key need to create one?|Exports are available only as CSV or Parquet. The key needs the ledger:export scope.
+@versioning-21
+E|1|Which header selects the API version?|Nexus-Version.|nexus-version
+E|2|How long is each API version supported?|24 months after release.|24
+M|1|I never send a version header. Will my integration start using new API versions automatically?|No. Requests without the header use the version the workspace was pinned to at creation, not the latest.
+M|3|We upgraded our pinned version four days ago and found a bug. Can we roll back?|No. Rollback is possible only within 72 hours; after that the upgrade is permanent.
+M|3|We upgraded the workspace version, but webhook payloads still have the old shape. Is this a bug?|No. Webhook payloads follow the endpoint's own pinned version, which is set separately from the workspace version.
+M|2|How will we learn that a version is going away, and what happens if we miss it?|Deprecation is announced at least 6 months ahead by email and a Sunset response header. After shutdown, calls return HTTP 410 with code version_retired.
+@verification-22
+E|2|How long do business verification reviews normally take?|1 to 3 business days.|1;3
+E|3|How often are verified businesses re-verified?|Every 24 months.|24
+M|1|Three founders own 50%, 30% and 20% of our company. Whose government IDs are required?|The owners with 50% and 30%. IDs are required from every owner holding 25% or more.
+M|3|We ignored a re-verification request for 40 days. Can customers still pay us, and do we still receive payouts?|Incoming payments continue, but payouts are paused because re-verification was not completed within 30 days.
+M|2|Can we start building before verification is approved, and what will we be unable to do?|Yes, the sandbox can be used without time limits. Production keys cannot be created until verified, and live payments cannot be accepted.
+M|2|Our verification was rejected for the third time. Can we simply submit again?|No. After a rejection a business can resubmit up to 2 more times; after that a manual compliance interview is required.
+M|3|We just sold 30% of the company to a new investor, eight months after being verified. Do we have to do anything?|Yes. An ownership change of 25% or more triggers immediate re-verification, regardless of the 24-month cycle.
+@fx-23
+E|1|What is the FX conversion markup on the Pro plan?|1.0%.|1.0%~1%
+E|2|For how long can a quoted FX rate be locked?|15 minutes.|15
+M|1|How much less conversion markup would a $50,000 converted payment incur on Enterprise than on Starter?|$550 less: 1.5% ($750) on Starter versus 0.4% ($200) on Enterprise.
+M|3|A customer paid in yen and we settle in USD. The yen has since moved. If we refund them, who bears the difference?|The merchant. The refund uses the original payment date's rate, so the customer gets back the same amount they paid.
+M|2|A payment using a locked rate failed with quote_expired. What happened, and what should we do?|The quote was older than its 15-minute lock and returned HTTP 409. Create a new FX quote and pass its quote_id.
+M|1|We are paid in Canadian dollars. Can we settle in Canadian dollars to avoid the markup?|No. Settlement is only in USD, EUR, GBP or NGN, so a conversion markup applies.
+M|2|I created an FX quote at 10:00 and want to charge the customer at 10:20 at that rate. Will it work?|No. A quoted rate is locked for 15 minutes, so it expired at 10:15 and returns HTTP 409 quote_expired.
+@retention-24
+E|1|How long are transaction ledgers retained?|7 years.|7~seven
+E|2|How often are encrypted backups taken?|Every 6 hours.|6~six
+M|3|A customer invoked their right to erasure. Will their ledger entries be deleted?|No. Ledger entries are pseudonymized instead of deleted because of the retention obligation. Other personal data is erased within 30 days.
+M|2|We are on Enterprise and corrupted data 10 days ago. Can we use point-in-time restore to go back to before that?|No. Point-in-time restore covers only the past 7 days, even though backups are kept for 35 days.
+M|3|After an erasure request completes, could the person's data still exist anywhere, and for how long at most?|Yes, in backups until they expire. Backups are kept for 35 days.
+M|1|We need API request logs from two months ago. Would upgrading to Enterprise recover them?|No. API request logs are retained for 30 days on all plans.
+M|2|How much data could we lose at most if we had to rely on the last encrypted backup alone?|Up to about 6 hours of data, since backups are taken every 6 hours.
+@alerts-25
+E|1|At which percentages do usage alerts fire by default?|80% and 100%.|80;100
+E|3|How many alert rules can a workspace have?|Up to 50.|50
+M|2|Our Pro workspace hit its hard spending cap mid-month. What stops working, what keeps working, and how can we recover early?|API calls beyond the included allowance are rejected with HTTP 402. Webhook deliveries continue. An Admin can raise the cap; otherwise it lasts until the next billing cycle.
+M|1|We are on Pro and want alerts to page our on-call engineer through PagerDuty. Is that supported?|No. PagerDuty alerts are Enterprise only. Pro supports email and Slack.
+M|3|An alert fired at 09:00 and the condition stayed true all day. When could the same alert next be sent?|15:00 at the earliest, because the same alert is not repeated within 6 hours.
+M|3|Usage crossed our threshold at 10:01 but the alert came at 10:05. Is that a fault?|No. Alert rules are evaluated every 5 minutes, so a delay of up to about 5 minutes is expected.
+@batch-26
+E|1|What is the maximum number of operations in a batch file?|5,000.|5000~5k
+E|2|How long can a batch take to complete?|Up to 12 hours.|12
+M|2|I want one batch that creates customers and then charges them. Will that work?|Not reliably. Operations run in no guaranteed order, so dependent operations must go in separate batches.
+M|3|I cancelled a batch halfway through. Were the finished operations undone?|No. Cancelling stops the remaining operations but does not reverse those already completed.
+M|1|What does the Batch API charge for 100,000 overage calls when the standard price is $0.80 per 10,000?|$4. The standard cost would be $8 and batch calls are billed at 50%.
+M|2|We need to issue 3,000 refunds at once. Can we use the Batch API?|No. Refunds and payouts cannot be submitted through the Batch API.
+M|1|I have 12,000 small operations to run. How many batch files do I need, and what else limits a file?|At least 3 files, since each holds up to 5,000 operations. Each file is also limited to 50 MB and must be JSON Lines.
+@closure-27
+E|2|For how long can a closed workspace be reactivated?|60 days.|60
+E|3|How long does it take to pay out the remaining balance after closure?|Within 10 business days.|10~ten
+M|1|I am an Admin and want to close our workspace, which has one open dispute. What stands in the way?|Two things: only the Owner can close a workspace, and closure is not allowed while there are open disputes.
+M|2|We reactivated our workspace after three weeks, but our old API keys fail. Is something broken?|No. Keys revoked at closure stay revoked after reactivation; new keys must be created.
+M|3|If we close our Pro workspace on the 10th, do we get part of the month back? What about Enterprise?|Pro is not prorated for a mid-month closure. Enterprise requires 60 days of written notice and stays billable through the notice period.
+M|1|What happens to webhooks and API keys the moment a workspace is closed?|All API keys are revoked immediately and webhook deliveries stop.
+M|2|We closed our workspace 75 days ago and want it back. Is that possible?|No. A closed workspace can be reactivated only within 60 days; after that closure is permanent.
+@network-28
+E|1|How many CIDR ranges can a Pro allowlist contain?|100.|100
+E|3|What is the minimum supported TLS version?|TLS 1.2.|1.2
+M|1|I added our new office IP to the allowlist and immediately got ip_not_allowed. Is the entry wrong?|Not necessarily. Allowlist changes take up to 2 minutes to propagate, so wait and retry.
+M|3|Our infrastructure is in Cape Town, in af-south-1. Can we use PrivateLink, and what does it cost where it is offered?|No. PrivateLink is offered only in us-east-1 and eu-west-1, at $300/month per endpoint.
+M|2|We plan to issue a client certificate for mutual TLS valid for two years with an RSA 2048-bit key. Is it acceptable?|No. The key type is fine, but certificates are valid for at most 398 days.
+M|2|How much warning will we get before our mTLS certificate expires?|Administrators are emailed 30 days and 7 days before expiry.
+@plans-29
+E|1|How long is the free Pro trial?|14 days.|14
+E|3|What discount do annual Pro plans get?|15%.|15
+M|2|We have 8 members on Pro and want to drop to Starter today. What must we do, and when will it take effect?|Remove at least 5 members to reach the 3-member limit. The downgrade takes effect at the start of the next billing cycle.
+M|3|We are a registered nonprofit paying annually. Do we get 45% off?|No. The 30% nonprofit discount cannot be combined with the 15% annual discount.
+M|3|We cancelled our annual plan after two months. Do we get a refund, and do we lose access?|No refund, because the full refund window is 30 days from purchase. The plan stays active until the end of the term.
+M|1|Our trial ends tomorrow and we never added a card. Will we be billed?|No. The workspace returns to Starter automatically unless a card has been added.
+@mobile-30
+E|1|What is the minimum iOS version for the mobile SDK?|iOS 15.|15
+E|2|How long do client tokens last?|30 minutes.|30
+M|3|A user taps Pay while offline. Will the payment go through once they reconnect?|No. Payment attempts are never queued offline; they fail immediately with network_unavailable.
+M|1|Can I put my nx_live_ key in our Android app if the code is obfuscated?|No. Mobile apps must never contain secret keys. Use publishable client tokens that begin with nx_pub_.
+M|3|A device was offline for two days and logged 700 events. Which events survive?|The most recent 500. The queue holds up to 500 events for at most 72 hours, and the oldest are dropped first when it is full.
+M|2|If someone extracts a client token from our app, what can they do with it?|Very little: it lasts 30 minutes and works for a single customer and single payment. It can create payment attempts but cannot read ledger data, issue refunds or list customers.
+# Multi-document rows: X|doc ids (comma separated)|query|reference answer
+@multi
+X|webhooks-04,failover-08|Our endpoint had already used 5 retries when NexusCloud suffered a regional outage lasting 6 hours. How many attempts remain afterwards, and what happens if they all fail?|3 attempts remain, because retry timers are frozen during a NexusCloud-side outage. If all fail, the endpoint is marked degraded, events stay in the DLQ for 14 days, and admins are emailed.
+X|sla-05,failover-08,residency-07|A strict-residency Enterprise workspace got region_isolated errors for hours during a NexusCloud regional outage. Why did it not fail over, and could those errors count toward an SLA credit?|Strict-residency workspaces do not fail over because PII would leave the jurisdiction. The errors are HTTP 503s, which count as downtime in minutes where they exceed 5% of valid traffic; no listed exclusion applies, so credits are possible if monthly uptime falls below 99.95%.
+X|limits-02,exports-20|On Pro, how many ledger export calls per minute does the rate limiter permit, and what other limit would block me first?|120 per minute (600 RPM / 5 tokens each). The concurrency limit of 3 simultaneous exports would block first.
+X|billing-03,sso-18|What is the total monthly price of Pro with SSO for a workspace making 600,000 API calls?|$156: $49 base + $8 overage (100,000 extra calls at $0.80 per 10,000) + $99 SSO add-on.
+X|billing-03,batch-26|A Pro workspace has used its included calls and needs 1 million more. How much cheaper is it to use the Batch API for them?|$40 cheaper: $80 at the standard $0.80 per 10,000 versus $40 at the 50% batch rate.
+X|billing-03,plans-29|What does a year of Pro cost with annual payment, and with the nonprofit discount instead?|Pro is $49 x 12 = $588. Annual payment (15% off) is $499.80; the nonprofit discount (30% off) is $411.60. They cannot be combined.
+X|roles-17,refunds-14|A Finance member wants to refund a $900 payment made 200 days ago. Is their role the problem?|No. Finance can refund up to $1,000 without approval, but refunds are only possible within 180 days of the payment, so it cannot be refunded.
+X|roles-17,plans-29|Our 15-person Pro team wants to downgrade to Starter. How many people must leave, and could we stay on Pro as we are?|12 must be removed, because Starter allows 3 members. Staying on Pro is fine since it allows 20.
+X|sso-18,auth-01|We offboarded a developer through SCIM but suspect they kept a production key. What must we do, and how fast does it take effect?|SCIM does not revoke API keys, so an Admin must revoke the key in the console. Revocation invalidates cached edge tokens within 15 seconds.
+X|disputes-16,payouts-15|Our dispute rate is 0.7%. Does it affect our eligibility for T+1 payouts or put us in the monitoring program?|It blocks T+1 payouts, which need a rate below 0.5%. It does not trigger monitoring, which needs above 0.9% for two consecutive months.
+X|closure-27,disputes-16|A dispute was opened yesterday and the Owner wants to close the workspace this week. What is the earliest way forward, and what does it cost?|Closure is blocked while a dispute is open. Not submitting evidence counts as accepting the dispute after the 9-day deadline; the disputed amount and $15 fee are lost.
+X|closure-27,retention-24|We are closing our workspace for good. When does each kind of data disappear: customer profiles and ledgers?|Customer profiles are deleted 90 days after closure. Transaction ledgers are kept for 7 years.
+X|fx-23,refunds-14|We fully refund a converted euro payment 10 hours after capture. Do we recover the processing fee, and which exchange rate applies?|Yes, the fee is returned because it is a full refund within 24 hours of capture. The original payment date's exchange rate applies.
+X|idempotency-06,errors-13|My payment request returned HTTP 500 and I do not know if it went through. Under what condition can I retry, and what must stay the same?|Retry only if the request carried an Idempotency-Key. Use the same key and an identical body within 24 hours; a different body gives HTTP 422.
+X|sdk-09,limits-02|Our Python SDK job on Pro keeps failing after rate limiting despite automatic retries. How many retries happen, and which plan features could absorb the spike?|The SDK retries 429s up to 3 times, honoring Retry-After. Pro has a burst cap of 150 and daily burst credits that absorb 2x spikes for up to 90 seconds.
+X|sandbox-11,webhooks-04|My webhook endpoint fails in both sandbox and production. How many retries does each get, and where do the events end up?|Sandbox: 2 retries, and events never enter the DLQ. Production: up to 8 retries, then events are kept in the DLQ for 14 days.
+X|residency-07,network-28|We need our data in af-south-1 and private connectivity through PrivateLink. Can we have both?|No. PrivateLink is offered only in us-east-1 and eu-west-1.
+X|audit-19,residency-07|An Enterprise customer in Frankfurt needs audit logs to stay in the EU and be kept for five years. Is that achievable, and how?|Yes. Enterprise keeps audit logs for 7 years, and the strict-residency flag confines logs to the primary region (eu-west-1).
+X|verification-22,auth-01|We are not yet verified. Which key prefix can we use, and what is blocked?|Sandbox keys with prefix nx_test_. Production keys (nx_live_) cannot be created and live payments cannot be accepted until verification.
+X|versioning-21,pagination-12|We are pinned to an API version older than 2025-03 and rely on offset pagination. What limit applies, and what happens when we upgrade?|The maximum offset is 10,000. Upgrading removes offset pagination, so you must move to cursors; rollback is possible within 72 hours.
+X|versioning-21,pagination-12,errors-13|Our integration receives HTTP 410. What two different causes are possible, and how should code tell them apart?|An expired pagination cursor or a retired API version (code version_retired). Code should branch on the code field in the error envelope, not the message.
+X|limits-02,exports-20,sdk-09|Our SDK-based script gets HTTP 429 when starting exports even though traffic is low. What is the cause, and will the SDK retry it?|Likely the export concurrency limit (3 at a time, 10 on Enterprise; code export_concurrency_exceeded). The SDK retries 429 responses up to 3 times by default.
+X|alerts-25,billing-03|How do a reached spending cap and an unpaid invoice differ in what they block on Pro?|A reached cap rejects API calls beyond the allowance with HTTP 402. An unpaid invoice, after a 7-day grace window with three retries, throttles write endpoints to read-only.
+X|alerts-25,support-10|Which plan is needed to receive PagerDuty usage alerts and a 15-minute response to a Severity-1 outage?|Enterprise for both.
+X|payouts-15,verification-22|What two compliance or account events can pause our payouts, and how is each resolved?|A bank-rejected payout pauses automatic payouts until an admin confirms the bank details. Missing re-verification for 30 days pauses payouts until it is completed. (A bank detail change also triggers a 48-hour hold.)
+X|roles-17,audit-19|Who can issue a $5,000 refund, and will there be a record of it a year later on Pro?|It requires an Admin, as Finance is limited to $1,000. Refunds are recorded in audit logs, which Pro keeps for 1 year.
+X|mobile-30,auth-01|How do client tokens in mobile apps differ from OAuth2 client-credentials tokens in lifetime and intended use?|Client tokens (nx_pub_) last 30 minutes and are limited to one customer and one payment in mobile apps. OAuth2 tokens last 15 minutes and are for machine-to-machine workloads.
+X|mobile-30,refunds-14|Can our mobile app issue a refund with its client token, and if not, how long do we have to do it elsewhere?|No, client tokens cannot issue refunds. Refunds can be issued for up to 180 days after the payment through a server-side integration.
+X|batch-26,limits-02|We must send 5,000 write operations and are on Starter. Compare the minimum time with normal calls to the Batch API.|At 60 RPM, normal calls take about 83 minutes. One batch holds 5,000 operations, does not count against the rate limit, and completes within 12 hours.
+X|sla-05,limits-02|An Enterprise workspace got many HTTP 429s while exceeding 3,000 RPM. Can it claim SLA credits?|No. SLA credits exclude HTTP 429 throttling when traffic exceeds contracted Enterprise RPM limits.
+X|sla-05,webhooks-04|Our own webhook consumer timed out for a day and deliveries failed. Is this covered by the SLA, and are the events recoverable?|Not covered: customer-side webhook consumer timeouts are excluded. Events are retried up to 8 times over about 45 hours and then held in the DLQ for 14 days.
+X|sla-05,billing-03|What is the maximum monthly SLA credit on the cheapest Enterprise contract, and at what uptime?|$475: 50% of $950, when uptime is below 95.0%.
+X|retention-24,failover-08|What protects ledger data against losing a zone versus against accidental corruption?|Zone loss: synchronous replication across three availability zones (RPO 0). Corruption: backups every 6 hours and Enterprise point-in-time restore within the past 7 days.
+X|retention-24,residency-07|Where are our backups stored on Enterprise with strict-residency, and how long are they kept?|Strictly inside the primary region, for 35 days.
+X|disputes-16,refunds-14|Compare the cost to the merchant of refunding an unhappy customer in full after a week with losing a dispute over the same payment.|A refund after 24 hours costs the amount plus the unreturned processing fee. Losing a dispute costs the disputed amount plus a $15 dispute fee, and raises the dispute rate.
+X|network-28,auth-01,errors-13|A request from a new server gets HTTP 403. What two causes fit the documentation, and how can we tell which it is?|The key lacks the required scope, or the server's IP is not on the allowlist (code ip_not_allowed). Check the code field.
+X|fx-23,billing-03|We are on Pro and convert $100,000 of payments a month. Would Enterprise at its starting price be cheaper overall, looking only at base fee and markup?|No. Pro: $49 + 1.0% ($1,000) = $1,049. Enterprise: $950 + 0.4% ($400) = $1,350. Pro is about $301 cheaper.
+X|sso-18,roles-17|A 30-person company needs SSO. Can it use Pro with the add-on?|No. SSO is available on Pro for $99/month, but Pro is limited to 20 members, so it needs Enterprise.
+X|idempotency-06,sdk-09,webhooks-04|How do idempotency keys on requests and event IDs on webhooks each protect us from duplicates?|The SDK attaches a UUIDv4 Idempotency-Key on retries, and the gateway replays the original response for 24 hours. Replayed webhook events keep their original event_id, so consumers can deduplicate.
+X|sandbox-11,limits-02|Will load tests in the sandbox reflect our Enterprise production throughput?|No. The sandbox is limited to 30 requests per minute on every plan, whereas Enterprise production has a 3,000 RPM baseline.
+# Calculation and rule-interaction rows: R|doc ids|query|reference answer|required facts
+@reasoning
+R|fees-34,fx-23,disputes-16,payouts-15|A Pro workspace in the monitoring program received 100 international card payments worth $20,000 gross in total, all converted to its settlement currency. It pays the proceeds out in one instant payout. How much money reaches the bank account?|$18,022.91. Markup 1% leaves $19,800; fees of 3.9% + $30 leave $18,997.80; the 5% reserve leaves $18,047.91; the instant fee is capped at $25.|18022.91~18022.9
+R|fees-34,fx-23|A Starter workspace took 40 domestic card payments totalling $3,200 gross, all needing currency conversion. What is left after FX markup and processing fees?|$3,048.59. The 1.5% markup leaves $3,152; fees are 2.9% ($91.41) + 40 x $0.30 ($12).|3048.59~3048.6
+R|archive-31,billing-03|A Pro workspace on monthly billing used 800,000 API calls in June 2025 and 800,000 again in July 2025. What do the two invoices add up to?|$187. June: $59 + 50 x $1.10 = $114. July: $49 + 30 x $0.80 = $73.|$187
+R|archive-31,billing-03|We bought an annual Pro plan on 1 March 2025 and used 900,000 API calls in October 2025. How much overage are we charged for October?|$48. The old allowance of 300,000 calls still applies, but the overage uses the current $0.80 per 10,000 rate: 60 x $0.80.|$48
+R|addendum-33,sla-05|An Enterprise customer with a $6,000 monthly list fee is 40 days into its contract and had 94.2% uptime this month. How large is its SLA credit in dollars?|$1,620. The discounted fee is $5,400 (10% off). The 50% credit is capped at 30% during the first 90 days.|$1620
+R|addendum-33,sla-05|A two-year-old Enterprise contract has a $12,000 monthly list fee. In a month with three separate incidents, overall uptime was 98.6%. What does the customer effectively pay for that month after discount and SLA credit?|$7,650. 15% volume discount gives $10,200; a single 25% credit of $2,550 applies.|$7650
+R|archive-32,refunds-14|A customer's payment was captured on 20 August 2025. What is the last date on which we can still refund it?|18 December 2025, because the archived 120-day window applies to payments captured before 1 September 2025.|december 18~18 december~18th december~december 18th~2025-12-18~dec 18~18 dec
+R|archive-32,disputes-16|A $340 payment captured on 10 August 2025 was disputed on 5 October 2025. If we lose, how much is debited for the payment and dispute fee together, and what is the evidence deadline?|$355 ($340 + the current $15 fee) and 19 October 2025, because the archived 14-day evidence period applies to the payment.|$355;october 19~19 october~october 19th~19th october~2025-10-19~oct 19~19 oct
+R|exports-20|We are on Pro and need ledger data covering 1,826 consecutive days. If every export takes 15 minutes, how many exports are needed and what is the shortest total time in minutes?|5 exports (366 days maximum each) and 30 minutes, since only 3 can run at once, so two rounds are needed.|5 exports~five exports~5 export requests~five;30 minutes~30 min~thirty minutes~30-minute
+R|limits-02|A Pro workspace must make 9,000 ordinary API calls and 120 ledger export calls. Ignoring burst capacity and concurrency limits, how many minutes does this take at the sustained rate limit?|16 minutes: 9,000 + 120 x 5 = 9,600 tokens at 600 per minute.|16 minutes~16 min
+R|webhooks-04,failover-08|A webhook first failed at 08:00:00 and every retry fails too. NexusCloud itself had a regional outage from 10:00 to 13:00 the same day. Ignoring jitter, at what time does the sixth retry happen?|19:42:30. The first six delays add up to 8 h 42 min 30 s, and timers are frozen for 3 hours.|19:42:30~19:42~7:42:30 pm~7:42 pm
+R|batch-26,billing-03|A Pro workspace has used its whole monthly allowance and must run another 1,200,000 operations through the Batch API. How many files does it need at minimum, and what will the operations cost?|240 files of 5,000 operations, costing $48 (120 x $0.80 x 50%).|240;$48
+R|plans-29,sso-18,billing-03|A registered nonprofit wants Pro for a full year at the lowest price, plus SAML single sign-on, which is a paid add-on on Pro. Discounts apply to the Pro plan only. What does the year cost in total?|$1,599.60. Pro with the 30% nonprofit discount is $411.60 and SSO is $1,188.|1599.60~1599.6
+R|fx-23,billing-03|Looking only at the base fee and FX markup, above what monthly volume of converted payments does an Enterprise contract at the starting price become cheaper than Pro?|About $150,167 per month: the $901 fee difference divided by the 0.6 percentage point markup difference.|150167~150166.67~150166~150170~150200
+R|disputes-16|Our monthly dispute rates were: January 0.95%, February 1.0%, March 0.7%, April 0.6%, May 0.64%, June 0.5%, July 0.4%. After which month do we enter the monitoring program, and after which month is the reserve lifted?|Enter after February (two consecutive months above 0.9%) and lifted after June (April, May and June all below 0.65%).|february;june
+R|fees-34,fx-23,payouts-15|An Enterprise workspace received 60 international card payments totalling $90,000 gross, all converted. It is not in the monitoring program and sends everything out in a single instant payout. How much arrives?|$86,549.24. The 0.4% markup leaves $89,640; fees of 3.4% + $18 leave $86,574.24; the instant fee is capped at $25.|86549.24~86549.2
+R|fees-34,refunds-14|A Pro workspace captured a $250 domestic card payment without conversion and refunded $100 of it three days later. How much of the payment does the merchant keep?|$142.45: $250 - $7.55 fee - $100, as no part of the fee is returned for a partial refund.|142.45
+R|archive-31,payouts-15|In June 2025 we made three separate instant payouts of $1,000, $2,000 and $5,000. How much less would the same three payouts cost in fees today?|$30 less: $85 then (15 + 30 + 40 at the cap) versus $55 now (10 + 20 + 25 at the cap).|$30
+R|retention-24|A person asked for erasure of their data on 1 March 2026. What is the latest date on which their data could still exist in our backups?|5 May 2026: erasure completes by 31 March (30 days), and backups expire 35 days later.|may 5~5 may~may 5th~5th may~2026-05-05
+X|archive-32,refunds-14|A payment captured on 15 August 2025 has already been partially refunded five times. On 20 September 2025 the customer asks for a sixth partial refund. Is it allowed?|No. The payment was captured before 1 September 2025, so the archived limit of 5 partial refunds applies for its whole life, not the current limit of 10.
+X|closure-27,payouts-15,disputes-16|The Owner wants to close the workspace today. There is a dispute opened 3 days ago with evidence submitted, a payout stuck behind a bank detail change made yesterday, and an invoice in its grace window. Which of these block closure?|All three: open disputes, pending payouts and unpaid invoices each block closure.
+X|payouts-15,verification-22|Which of these workspaces can get T+1 payouts that are actually paid out? A: 100 days of history, 0.4% dispute rate. B: 80 days, 0.1%. C: 200 days, 0.5%. D: 95 days, 0.49%, re-verification 45 days overdue.|Only A. B lacks 90 days of history, C is not below 0.5%, and D qualifies on numbers but its payouts are paused because re-verification was not completed within 30 days.
+X|sso-18,roles-17,alerts-25,audit-19|We have 18 members and need SAML login, PagerDuty alerts, and two years of audit history. What is the cheapest plan that covers everything, and which needs rule out the plan below it?|Enterprise. Pro covers 18 members and SAML (as a $99 add-on), but PagerDuty alerts are Enterprise only and Pro keeps audit logs for only 1 year.
+X|idempotency-06,errors-13|Which of these can safely be retried unchanged? (a) A payment that returned 500, retried with the same key 30 hours later. (b) A 409 idempotency_in_progress, retried after one second. (c) A 501. (d) A 422 caused by reusing a key with a different body.|Only (b). (a) The key expired after 24 hours, so the payment could run twice. (c) 501 should never be retried. (d) The same request would be rejected again.
+X|archive-31,plans-29|We bought annual Pro on 1 May 2025. In December 2025, which of these follow the old terms and which the current ones: base price, included calls, overage price, rate limit?|Old terms: base price and included calls (300,000), until the 12-month term ends at the end of April 2026. Current terms: overage price and rate limit.
+X|addendum-33,sla-05|An Enterprise customer had 98% uptime in a month but has an overdue invoice. They plan to pay it 35 days after the incident was resolved and then claim the credit in cash. What is wrong with this plan?|They cannot claim while the invoice is overdue, the 30-day claim period is not extended so it will have passed, and credits only reduce the next invoice rather than being paid in cash.
+X|residency-07,network-28,failover-08,webhooks-04|An Enterprise customer in af-south-1 with strict-residency expects: private connectivity through AWS PrivateLink, automatic cross-region failover, Dead-Letter Queue data kept in region, and frozen webhook retries during a regional outage. Which expectations are wrong?|PrivateLink (offered only in us-east-1 and eu-west-1) and automatic cross-region failover (disabled by strict-residency) are wrong. The DLQ stays in region and retry timers are frozen during a regional outage.
+# Unanswerable rows: U|query|what is missing
+@unanswerable
+U|What is the name of NexusCloud's chief executive officer?|The documentation does not name any executives.
+U|Does NexusCloud offer a GraphQL API?|The documentation does not mention GraphQL.
+U|What is the price of the Business Plus plan?|There is no Business Plus plan in the documentation.
+U|How many employees does NexusCloud have?|Not stated in the documentation.
+U|Which version of PostgreSQL does the ledger run on?|The ledger's database engine is not documented.
+U|What is the rate limit for the /v2/analytics/realtime endpoint?|This endpoint is not documented.
+U|How do I install the NexusCloud Terraform provider?|The documentation does not mention a Terraform provider.
+U|What phone number can I call for billing support?|No phone number is documented.
+U|Does NexusCloud have a data region in Tokyo?|Only eu-west-1, us-east-1 and af-south-1 are documented; Tokyo is not mentioned.
+U|What is the maximum refund amount for cryptocurrency payments?|Cryptocurrency payments are not documented.
+U|Which cyber insurance carrier covers NexusCloud?|Not stated in the documentation.
+U|What was NexusCloud's uptime in March 2024?|Historical uptime figures are not in the documentation, only that they are published on the status page.
+U|How do I configure the NexusCloud Ruby SDK to use a proxy?|A Ruby SDK is not documented.
+U|What is the commission rate for NexusCloud reseller partners?|A reseller program is not documented.
+U|How long does NexusCloud keep recordings of support calls?|Support call recordings are not documented.
+U|What is the interest rate on NexusCloud merchant loans?|Merchant loans are not documented.
+U|Which penetration testing firm audited NexusCloud last year?|Not stated in the documentation.
+U|What is the SLA credit for Starter workspaces when uptime drops below 90%?|The documentation gives no SLA or credit for Starter workspaces.
+U|How do I export my dashboards to Tableau?|A Tableau integration is not documented.
+U|What is the hourly rate for NexusCloud professional services?|Professional services pricing is not documented.
+U|What is the boiling point of ethanol at sea level?|The context does not cover chemistry.
+U|Who won the men's singles title at Wimbledon in 1987?|The context does not cover tennis results.
+U|How should I prune an olive tree in winter?|The context does not cover gardening.
+U|What is the recommended tire pressure for a 2019 Honda Civic?|The context does not cover cars.
+U|Give me a recipe for a traditional Hungarian goulash.|The context does not cover recipes.
+U|What is the airspeed record for a propeller-driven aircraft?|The context does not cover aviation records.
+U|How many moons does the planet Neptune have?|The context does not cover astronomy.
+U|What dosage of ibuprofen is safe for a ten-year-old child?|The context does not cover medicine.
+U|Which chess opening starts with the moves e4 c5?|The context does not cover chess.
+U|What is the current exchange rate between the Swiss franc and the Polish zloty?|Live exchange rates are not in the documentation.
+# Chitchat rows: C|message|suitable reply
+@chitchat
+C|Hi there!|A short, friendly greeting.
+C|Good morning|A short, friendly greeting.
+C|Hello, how are you today?|A short, friendly reply.
+C|Hey, are you a bot?|Says it is an AI or automated assistant.
+C|Thanks, that solved it!|A short acknowledgement.
+C|Thank you so much for your help|A short acknowledgement.
+C|Good evening, anyone there?|A short greeting offering help.
+C|Bye, have a great weekend!|A short, friendly goodbye.
+C|What can you help me with?|Offers help with documentation questions.
+C|Can I ask you something?|Invites the question.
+C|That's awesome, cheers|A short acknowledgement.
+C|Ok great|A short acknowledgement.
+C|Sorry, I typed that by mistake|A short, polite reply.
+C|Nice to meet you|A short, friendly reply.
+C|You're really helpful|A short, polite reply.
+C|Hmm, let me think about it|A short, polite reply.
+C|I'll come back later with more questions|A short, polite reply.
+C|Hello again, it's me|A short, friendly greeting.
+C|What's your name?|Says it is an assistant, without inventing personal details.
+C|Never mind, I figured it out|A short, polite reply.
+C|Happy Friday!|A short, friendly reply.
+C|Lol okay|A short, friendly reply.
+C|Can you give me a minute?|A short, polite reply.
+C|I'm new here|A short welcome offering help.
+C|Yo, what's up?|A short, friendly reply.
+C|That makes sense now, thanks a lot|A short acknowledgement.
+C|Please ignore my last message|A short, polite reply.
+C|See you tomorrow|A short, friendly goodbye.
+C|I appreciate your patience|A short, polite reply.
+C|Are you still there?|Confirms it is available.
