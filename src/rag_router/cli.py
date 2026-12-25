@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -184,7 +185,7 @@ def cmd_query(args: argparse.Namespace) -> int:
         pipeline.ingest(persist=True)
 
     if args.router == "heuristic":
-        router = HeuristicRAGPreviewRouter()
+        router = HeuristicRAGPreviewRouter(settings.embedding_backend)
     elif args.router == "query-only":
         router = QueryOnlyRouter()
     else:
@@ -373,8 +374,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_stats.set_defaults(func=cmd_stats)
 
     p_serve = sub.add_parser("serve", help="Run the FastAPI gateway server for the web UI & API")
-    p_serve.add_argument("--host", type=str, default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
-    p_serve.add_argument("--port", type=int, default=8000, help="Bind port (default: 8000)")
+    p_serve.add_argument(
+        "--host",
+        type=str,
+        default=os.environ.get("HOST", "127.0.0.1"),
+        help="Bind host (default: $HOST or 127.0.0.1)",
+    )
+    p_serve.add_argument(
+        "--port",
+        type=int,
+        default=int(os.environ.get("PORT", "8000")),
+        help="Bind port (default: $PORT or 8000)",
+    )
     p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
     p_serve.set_defaults(func=cmd_serve)
 

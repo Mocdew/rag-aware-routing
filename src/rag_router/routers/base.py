@@ -117,6 +117,12 @@ class QueryOnlyRouter:
         )
 
 
+# TF-IDF cosine scores are far lower than dense ones and always spread across several docs, so
+# the dense rules send everything to TOP. The top-1/top-2 margin is what separates lookups.
+TFIDF_MIN_TOP1 = 0.15
+TFIDF_LOOKUP_GAP = 0.09
+
+
 class HeuristicRAGPreviewRouter:
     """Preview rule + RAG-feature router foreshadowing Week 2's learned Router v3.
 
@@ -125,7 +131,12 @@ class HeuristicRAGPreviewRouter:
     2. Very low top-1 similarity (weak retrieval grounding) -> TOP.
     3. High document dispersion + multi-clause/long query (multi-doc synthesis) -> TOP.
     4. Sharp top-1 match concentrated in 1-2 docs -> CHEAP; moderate spread -> MID.
+
+    The "tfidf" backend uses its own cutoffs (see `_route_tfidf`).
     """
+
+    def __init__(self, embedding_backend: str = "fastembed") -> None:
+        self.embedding_backend = embedding_backend
 
     @property
     def name(self) -> str:
@@ -149,6 +160,8 @@ class HeuristicRAGPreviewRouter:
             )
 
         f = retrieval_features
+        if self.embedding_backend == "tfidf":
+            return self._route_tfidf(f)
 
         # Low retrieval similarity: model must reason carefully / abstain cleanly
         if f.top1_score < 0.35:
@@ -187,5 +200,39 @@ class HeuristicRAGPreviewRouter:
             reason=(
                 f"Moderate complexity/dispersion (unique_docs={f.unique_doc_count}, "
                 f"top1={f.top1_score:.3f}) -> mid tier."
+            ),
+        )
+
+    @staticmethod
+    def _route_tfidf(f: RetrievalFeatures) -> RoutingDecision:
+        if f.top1_score < TFIDF_MIN_TOP1:
+            return RoutingDecision(
+                tier=ModelTier.TOP,
+                reason=(
+                    f"Low top-1 retrieval similarity ({f.top1_score:.3f} < {TFIDF_MIN_TOP1}) "
+                    "indicates weak grounding; escalating to top tier."
+                ),
+            )
+        if f.score_gap_1_2 >= TFIDF_LOOKUP_GAP:
+            return RoutingDecision(
+                tier=ModelTier.CHEAP,
+                reason=(
+                    f"One clear best match (top1={f.top1_score:.3f}, "
+                    f"gap_1_2={f.score_gap_1_2:.3f} >= {TFIDF_LOOKUP_GAP}) -> cheap tier."
+                ),
+            )
+        if f.unique_doc_count >= 3 and f.query_word_count >= 12:
+            return RoutingDecision(
+                tier=ModelTier.TOP,
+                reason=(
+                    f"Multi-document synthesis signal (unique_docs={f.unique_doc_count}, "
+                    f"gap_1_2={f.score_gap_1_2:.3f}, {f.query_word_count} words) -> top tier."
+                ),
+            )
+        return RoutingDecision(
+            tier=ModelTier.MID,
+            reason=(
+                f"No clear best match (top1={f.top1_score:.3f}, "
+                f"gap_1_2={f.score_gap_1_2:.3f}) -> mid tier."
             ),
         )

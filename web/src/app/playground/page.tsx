@@ -9,9 +9,19 @@ import {
   TIER_CATALOG,
 } from "@/data/benchmark";
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ||
-  "http://127.0.0.1:8000";
+function resolveApiBase(): string {
+  const configured = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "");
+  if (configured) return configured;
+  if (
+    typeof window !== "undefined" &&
+    (window.location.hostname === "localhost" ||
+      window.location.hostname === "127.0.0.1") &&
+    window.location.port === "3000"
+  ) {
+    return "http://127.0.0.1:8000";
+  }
+  return "";
+}
 
 interface HealthState {
   connected: boolean;
@@ -257,9 +267,10 @@ export default function PlaygroundPage() {
 
   const refreshBackendState = useCallback(async () => {
     try {
+      const base = resolveApiBase();
       const [hRes, lRes] = await Promise.all([
-        fetch(`${API_BASE}/api/health`),
-        fetch(`${API_BASE}/api/logs?limit=10`),
+        fetch(`${base}/api/health`),
+        fetch(`${base}/api/logs?limit=10`),
       ]);
       if (hRes.ok) {
         const h = await hRes.json();
@@ -336,8 +347,9 @@ export default function PlaygroundPage() {
     }
 
     try {
+      const base = resolveApiBase();
       if (mode === "route") {
-        const res = await fetch(`${API_BASE}/api/query`, {
+        const res = await fetch(`${base}/api/query`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -355,7 +367,7 @@ export default function PlaygroundPage() {
         const data: SingleQueryResult = await res.json();
         setSingleResult(data);
       } else {
-        const res = await fetch(`${API_BASE}/api/compare`, {
+        const res = await fetch(`${base}/api/compare`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -372,7 +384,7 @@ export default function PlaygroundPage() {
         setCompareResult(data);
       }
 
-      const lRes = await fetch(`${API_BASE}/api/logs?limit=10`);
+      const lRes = await fetch(`${base}/api/logs?limit=10`);
       if (lRes.ok) {
         setLogs(await lRes.json());
       }
@@ -405,10 +417,15 @@ export default function PlaygroundPage() {
       {/* Gateway connection banner */}
       <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-lg bg-wash px-4 py-3 font-mono text-[12.5px] text-muted">
         {health === null ? (
-          <span>Checking local FastAPI gateway ({API_BASE})…</span>
+          <span>Checking FastAPI gateway…</span>
         ) : health.connected ? (
           <span>
-            <strong className="text-ink">FastAPI connected</strong> ({API_BASE}) ·{" "}
+            <strong className="text-ink">FastAPI connected</strong> (
+            {resolveApiBase() ||
+              (typeof window !== "undefined"
+                ? window.location.origin
+                : "same-origin")}
+            ) ·{" "}
             {health.indexedChunks} FAISS chunks ({health.embeddingBackend}) ·{" "}
             {health.liveCapable
               ? "Live Groq key active"

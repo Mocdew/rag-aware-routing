@@ -28,3 +28,6 @@ web/*.tsbuildinfo
 
 # macOS
 .DS_Store
+
+# Vercel
+.vercel

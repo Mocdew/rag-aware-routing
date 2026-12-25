@@ -10,7 +10,7 @@ export default function ExperimentsIndexPage() {
         </h1>
         <p className="mt-4 text-[17px] leading-relaxed text-muted">
           Each experiment isolates one failure mode of LLM routing in retrieval-augmented
-          generation across {TOTAL_PUBLIC_TRIES} recorded runs. Every setup keeps the FAISS
+          generation across {TOTAL_PUBLIC_TRIES} illustrative runs. Every setup keeps the FAISS
           index, top-5 chunks, and system instructions identical.
         </p>
       </div>

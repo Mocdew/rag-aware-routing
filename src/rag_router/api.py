@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from rag_router.config import Settings
@@ -116,6 +119,7 @@ def _compute_counterfactual(
 def create_app(
     settings: Settings | None = None,
     pipeline: RAGPipeline | None = None,
+    static_dir: Path | None = None,
 ) -> FastAPI:
     cfg = settings or Settings()
     rag_pipeline = pipeline or RAGPipeline(settings=cfg)
@@ -142,8 +146,15 @@ def create_app(
         manifest = cfg.vector_index_dir / "manifest.json"
         if not manifest.exists():
             rag_pipeline.ingest(persist=True)
-        else:
-            rag_pipeline.ensure_index_loaded()
+            return
+        try:
+            store = rag_pipeline.ensure_index_loaded()
+        except (FileNotFoundError, ValueError, KeyError):
+            rag_pipeline.ingest(persist=True)
+            return
+        if not store.embedder_name.startswith(f"{cfg.embedding_backend}:"):
+            rag_pipeline.vector_store = None
+            rag_pipeline.ingest(persist=True)
 
     @api.get("/api/health")
     def get_health() -> dict[str, Any]:
@@ -186,7 +197,7 @@ def create_app(
     def post_retrieve(req: RetrieveRequest) -> RetrieveResponse:
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
-        rag_router = HeuristicRAGPreviewRouter()
+        rag_router = HeuristicRAGPreviewRouter(cfg.embedding_backend)
         qo_router = QueryOnlyRouter()
         return RetrieveResponse(
             retrieval=retrieval,
@@ -201,7 +212,7 @@ def create_app(
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
 
-        rag_router = HeuristicRAGPreviewRouter()
+        rag_router = HeuristicRAGPreviewRouter(cfg.embedding_backend)
         qo_router = QueryOnlyRouter()
         decisions = {
             rag_router.name: rag_router.route(req.query, retrieval.features),
@@ -267,7 +278,7 @@ def create_app(
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
 
-        rag_router = HeuristicRAGPreviewRouter()
+        rag_router = HeuristicRAGPreviewRouter(cfg.embedding_backend)
         qo_router = QueryOnlyRouter()
         rag_decision = rag_router.route(req.query, retrieval.features)
         decisions = {
@@ -351,6 +362,42 @@ def create_app(
             },
             "records": [r.model_dump(mode="json") for r in recent],
         }
+
+    resolved_static = (
+        static_dir
+        if static_dir is not None
+        else Path(os.environ.get("RAG_ROUTER_STATIC_DIR", "web/out"))
+    )
+    if resolved_static.is_dir():
+        static_root = resolved_static.resolve()
+        next_assets = static_root / "_next"
+        if next_assets.is_dir():
+            api.mount("/_next", StaticFiles(directory=str(next_assets)), name="next-assets")
+
+        @api.get("/{full_path:path}", include_in_schema=False)
+        def serve_frontend(full_path: str) -> FileResponse:
+            rel = full_path.strip("/")
+            candidates: list[Path] = []
+            if not rel:
+                candidates.append(static_root / "index.html")
+            else:
+                candidates.extend(
+                    [
+                        static_root / rel,
+                        static_root / f"{rel}.html",
+                        static_root / rel / "index.html",
+                    ]
+                )
+
+            for cand in candidates:
+                resolved = cand.resolve()
+                if resolved.is_relative_to(static_root) and resolved.is_file():
+                    return FileResponse(resolved)
+
+            not_found_page = static_root / "404.html"
+            if not_found_page.is_file():
+                return FileResponse(not_found_page, status_code=404)
+            raise HTTPException(status_code=404, detail="Not Found")
 
     return api
 

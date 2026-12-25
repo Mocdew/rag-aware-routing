@@ -22,7 +22,7 @@ export function SiteFooter() {
         .
       </p>
       <p className="text-faint">
-        MIT licence. LiteLLM + Groq · FAISS + BAAI/bge-small-en-v1.5.
+        MIT licence. LiteLLM + Groq · FAISS + BGE-small (TF-IDF on this demo).
       </p>
     </footer>
   );

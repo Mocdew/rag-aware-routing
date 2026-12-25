@@ -9,14 +9,9 @@ from typing import Any
 # Use LiteLLM's bundled cost map instead of blocking on a remote GitHub fetch at import time
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
-import litellm
-
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
 from rag_router.schemas import GenerationResult, ModelTier, RetrievalFeatures, TierSpec
-
-# Silence verbose LiteLLM startup banners while keeping real errors intact
-litellm.suppress_debug_info = True
 
 
 class MissingAPIKeyError(RuntimeError):
@@ -110,6 +105,10 @@ class TieredGateway:
 
     def _call_with_rate_limit_retry(self, kwargs: dict[str, Any]) -> Any:
         """Invoke litellm.completion with exponential backoff on HTTP 429 rate limits (Groq free tier)."""
+        # Imported here so dry-run deployments can skip LiteLLM (it exceeds serverless size limits)
+        import litellm
+
+        litellm.suppress_debug_info = True  # Silence startup banners, keep real errors
         max_retries = max(0, self.settings.max_retries_on_rate_limit)
         base_delay = max(0.1, self.settings.rate_limit_base_delay_s)
 
@@ -210,6 +209,8 @@ class TieredGateway:
             return p_cost, c_cost, table_total, "tier_table"
 
         # 3. Fallback to LiteLLM's built-in cost registry (passing explicit provider-prefixed model)
+        import litellm
+
         try:
             litellm_total = float(
                 litellm.completion_cost(completion_response=response, model=spec.model)

@@ -14,7 +14,7 @@ export default function NumbersPage() {
           Numbers
         </h1>
         <p className="mt-4 text-[17px] leading-relaxed text-muted">
-          Every table below summarizes the {TOTAL_PUBLIC_TRIES} recorded runs across
+          Every table below summarizes the {TOTAL_PUBLIC_TRIES} illustrative runs across
           Experiments 01–03, pairing unfaithful answer counts against monotonic reference
           token spend.
         </p>
@@ -23,7 +23,7 @@ export default function NumbersPage() {
       {/* Top callout */}
       <div className="mt-8 rounded-lg bg-wash p-4 text-[14px] leading-relaxed text-muted">
         <strong className="font-semibold text-ink">How savings are counted:</strong>{" "}
-        All three models run live via Groq&apos;s developer tier through LiteLLM. To measure
+        The figures on this page are illustrative, not measured from live model calls. To measure
         production cost-routing trade-offs without provider discount noise, every try is
         priced against the reference tier ladder in <code>.env.example</code> and compared
         against running the exact same prompt and completion token counts on{" "}

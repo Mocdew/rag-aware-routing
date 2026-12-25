@@ -6,7 +6,7 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "top1_score, mean_topk_score, min_topk_score, std_topk_score",
-        desc: "Cosine similarity summary over the top-k FAISS chunks. Very low top1_score (< 0.35 on lexical/sparse indices) signals weak retrieval support.",
+        desc: "Cosine similarity summary over the top-k FAISS chunks. Very low top1_score (< 0.35 with BGE embeddings, < 0.15 with TF-IDF) signals weak retrieval support.",
       },
     ],
   },
@@ -15,7 +15,7 @@ const FEATURE_GROUPS = [
     items: [
       {
         sig: "score_gap_1_2 (s₁ − s₂), score_gap_1_k (s₁ − sₖ)",
-        desc: "Measures whether rank-1 dominates rank-2 or ties inside a crowded neighborhood. Sharp single-chunk lookups typically clear score_gap_1_2 >= 0.06.",
+        desc: "Measures whether rank-1 dominates rank-2 or ties inside a crowded neighborhood. Sharp single-chunk lookups typically clear score_gap_1_2 >= 0.06 (0.09 with TF-IDF).",
       },
       {
         sig: "score_entropy (τ = 0.10)",
@@ -67,10 +67,11 @@ export default function MethodPage() {
           before any LLM tier is selected. Using local ONNX{" "}
           <code>BAAI/bge-small-en-v1.5</code> embeddings and an in-memory FAISS inner-product
           index over 700-character overlapping chunks, retrieval and feature extraction take
-          roughly 5 to 15 milliseconds on CPU—less than 3% of a single LLM call.
+          roughly 5 to 15 milliseconds on CPU—less than 3% of a single LLM call. This live demo
+          uses lightweight TF-IDF vectors instead, with their own routing cutoffs.
         </p>
         <pre className="overflow-x-auto rounded-lg bg-wash p-4 font-mono text-[13px] leading-relaxed text-ink">
-{`Query ──► FAISS top-k (local BGE-small, ~6 ms)
+{`Query ──► FAISS top-k (BGE-small or TF-IDF)
              │
              ├──► RetrievalFeatures (13 pre-generation signals)
              │         │

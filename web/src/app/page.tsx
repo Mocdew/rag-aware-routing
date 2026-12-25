@@ -6,7 +6,7 @@ const HERO_PILLARS = [
   {
     num: "1",
     title: "FAISS runs before the router chooses a model",
-    body: "Every question hits local BAAI/bge-small-en-v1.5 embeddings first (~6 ms). Before spending a single LLM token, the gateway inspects top-k cosine scores, margins, softmax entropy, and source-file spread.",
+    body: "Every question goes through local vector search first: BAAI/bge-small-en-v1.5 embeddings by default, lightweight TF-IDF on this live demo. Before spending a single LLM token, the gateway inspects top-k cosine scores, margins, softmax entropy, and source-file spread.",
   },
   {
     num: "2",
@@ -21,7 +21,7 @@ const HERO_PILLARS = [
   {
     num: "4",
     title: "We grade both faithfulness and wasted spend",
-    body: "Every try is graded against the NexusCloud source docs for missed exclusions or fabricated citations, while logging exact token spend against what Always-Top would have cost.",
+    body: "Every try will be graded against the NexusCloud source docs for missed exclusions or fabricated citations, while logging exact token spend against what Always-Top would have cost.",
   },
 ];
 
@@ -62,8 +62,8 @@ export default function HomePage() {
           It is an open benchmark and retrieve-first LLM gateway. We run vector
           search first, extract thirteen grounding and dispersion signals, then
           count how often cheaper models break faithfulness—and how much
-          flagship spend is wasted. {TOTAL_PUBLIC_TRIES} tries so far, all
-          public.
+          flagship spend is wasted. The {TOTAL_PUBLIC_TRIES} tries shown below are
+          illustrative examples, not measured results.
         </p>
 
         <ol className="mt-10 grid gap-x-10 gap-y-6 sm:grid-cols-2">
@@ -108,7 +108,7 @@ export default function HomePage() {
 
       {/* Results section */}
       <section className="border-t border-line pt-10">
-        <h2 className="text-[22px] font-semibold text-ink">Results</h2>
+        <h2 className="text-[22px] font-semibold text-ink">Illustrative results</h2>
 
         <div>
           {EXPERIMENTS.map((exp) => (
