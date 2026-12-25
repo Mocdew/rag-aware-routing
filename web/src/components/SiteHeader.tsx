@@ -5,10 +5,9 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
 const NAV_ITEMS = [
-  { href: "/experiments", label: "Experiments", mobileHidden: false },
-  { href: "/numbers", label: "Numbers", mobileHidden: true },
-  { href: "/method", label: "Method", mobileHidden: false },
-  { href: "/playground", label: "Playground", mobileHidden: false },
+  { href: "/numbers", label: "Numbers" },
+  { href: "/method", label: "Method" },
+  { href: "/playground", label: "Playground" },
 ];
 
 export function SiteHeader() {
@@ -56,7 +55,7 @@ export function SiteHeader() {
             <path d="M7 8l3 4h3" />
           </svg>
         </span>
-        <span>RagRoute</span>
+        <span className="sr-only sm:not-sr-only">RagRoute</span>
       </Link>
 
       <nav className="flex items-center gap-4 sm:gap-5 text-[15px] text-muted">
@@ -67,7 +66,7 @@ export function SiteHeader() {
             <Link
               key={item.href}
               href={item.href}
-              className={`${item.mobileHidden ? "hidden sm:inline" : ""} transition-colors hover:text-ink ${
+              className={`transition-colors hover:text-ink ${
                 active ? "text-ink font-medium" : "text-muted"
               }`}
             >
