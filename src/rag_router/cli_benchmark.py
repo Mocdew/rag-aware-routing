@@ -119,15 +119,15 @@ def cmd_label(args: argparse.Namespace) -> int:
     kinds = {QueryKind(k) for k in args.kind} if args.kind else None
 
     while True:
-        runner = LabelingRunner(
-            pipeline,
-            run_dir,
-            index_key=index_key,
-            progress=lambda message: console.print(message, markup=False, highlight=False),
-        )
         try:
+            runner = LabelingRunner(
+                pipeline,
+                run_dir,
+                index_key=index_key,
+                progress=lambda message: console.print(message, markup=False, highlight=False),
+            )
             report = runner.run(items, limit=args.limit, kinds=kinds)
-        except MissingAPIKeyError as exc:
+        except (MissingAPIKeyError, ValueError) as exc:
             console.print(f"[bold red]Error:[/bold red] {exc}")
             return 1
         console.print(
@@ -138,7 +138,8 @@ def cmd_label(args: argparse.Namespace) -> int:
             console.print(f"[yellow]Unreadable judge replies:[/yellow] {report.judge_failures}")
         if report.interrupted_by:
             console.print(f"[yellow]Stopped by a provider error: {report.interrupted_by}.[/yellow]")
-        waiting = bool(report.exhausted_models or report.interrupted_by)
+        # One host can run dry while the other finishes the work, so only wait if work is left
+        waiting = not report.complete and bool(report.exhausted_models or report.interrupted_by)
         if not (args.wait and waiting):
             break
         console.print(f"Waiting {QUOTA_POLL_SECONDS // 60} minutes for quota to refill...")

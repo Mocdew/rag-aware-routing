@@ -163,6 +163,16 @@ def test_token_pacer_waits_only_when_the_window_is_full() -> None:
     assert sum(slept) == pytest.approx(60.0, abs=0.1)
 
 
+def test_token_pacer_applies_a_models_own_request_limit() -> None:
+    pacer = TokenPacer(100, overrides={"extra": (1000, 2)}, clock=lambda: 0.0)
+    pacer.record("extra", 10)
+    pacer.record("main", 90)
+    assert pacer.delay("extra", 500) == 0.0
+    assert pacer.delay("main", 50) > 0
+    pacer.record("extra", 10)
+    assert pacer.delay("extra", 1) > 0
+
+
 def _rate_limit(message: str) -> litellm.RateLimitError:
     return litellm.RateLimitError(message=message, llm_provider="groq", model="m")
 
@@ -302,3 +312,68 @@ def test_runner_saves_progress_on_provider_errors(pipeline: RAGPipeline, tmp_pat
         report = LabelingRunner(pipeline, tmp_path / "runs", index_key="k").run([FAQ])
     assert report.interrupted_by == "ServiceUnavailableError"
     assert not report.complete
+
+
+EXTRA = "cerebras/gpt-oss-120b"
+
+
+def test_top_work_is_shared_with_the_extra_host(pipeline: RAGPipeline, tmp_path: Path) -> None:
+    top = pipeline.settings.tier_top_model
+    pipeline.settings.cerebras_api_key = "csk-test"
+    pipeline.settings.tier_tokens_per_minute = 1  # Room for one call per model per minute
+    fake = FakeGroq()
+    pacer_time = [0.0]
+
+    def sleep(seconds: float) -> None:
+        pacer_time[0] += seconds
+
+    pacer = TokenPacer(
+        1, overrides={EXTRA: (30_000, 5)}, clock=lambda: pacer_time[0], sleep=sleep
+    )
+    with patch("litellm.completion", fake):
+        report = LabelingRunner(pipeline, tmp_path / "r", index_key="k", pacer=pacer).run(
+            [FAQ, MEDIUM]
+        )
+    assert report.complete
+    assert fake.calls.count(top) >= 1 and fake.calls.count(EXTRA) >= 1
+    assert fake.calls.count(top) + fake.calls.count(EXTRA) == 4  # Two answers, two judge calls
+
+    pipeline.settings.cerebras_api_key = None  # Saved answers still count without the key
+    rerun = FakeGroq()
+    with patch("litellm.completion", rerun):
+        assert LabelingRunner(pipeline, tmp_path / "r", index_key="k").run([FAQ, MEDIUM]).complete
+    assert rerun.calls == []
+
+
+@pytest.mark.parametrize("failing", ["main quota", "extra credits"])
+def test_one_host_carries_on_when_the_other_stops(
+    pipeline: RAGPipeline, tmp_path: Path, failing: str
+) -> None:
+    top = pipeline.settings.tier_top_model
+    pipeline.settings.cerebras_api_key = "csk-test"
+    down, up = (top, EXTRA) if failing == "main quota" else (EXTRA, top)
+    fake = FakeGroq(exhaust=top)
+
+    def complete(**kwargs: object) -> SimpleNamespace:
+        if kwargs["model"] == EXTRA and down == EXTRA:
+            raise litellm.exceptions.APIError(402, "Payment required", "cerebras", EXTRA)
+        if kwargs["model"] == top and down == EXTRA:
+            fake.exhaust = None
+        return fake(**kwargs)
+
+    pacer = TokenPacer(10**9)
+    pacer.delay = lambda m, n: 0.0 if m == down else 0.001  # type: ignore[method-assign]
+    pacer.wait = lambda m, n: None  # type: ignore[method-assign]
+    with patch("litellm.completion", complete):
+        report = LabelingRunner(pipeline, tmp_path / "r", index_key="k", pacer=pacer).run([FAQ])
+    assert report.complete
+    assert report.exhausted_models == {down}
+    assert report.interrupted_by is None
+    assert fake.calls.count(up) == 2
+
+
+def test_extra_host_must_serve_the_same_model(pipeline: RAGPipeline, tmp_path: Path) -> None:
+    pipeline.settings.cerebras_api_key = "csk-test"
+    pipeline.settings.label_top_extra_model = "cerebras/qwen-3.8-27b"
+    with pytest.raises(ValueError, match="same model"):
+        LabelingRunner(pipeline, tmp_path / "r", index_key="k")

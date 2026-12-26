@@ -60,29 +60,39 @@ def text_hash(*parts: str) -> str:
 
 
 class TokenPacer:
-    """Per-model sliding-window pacing that keeps requests under a tokens-per-minute limit."""
+    """Per-model sliding-window pacing under tokens-per-minute and request limits.
+
+    `overrides` gives (tokens, requests) per minute for models with their own limits.
+    """
 
     def __init__(
         self,
         tokens_per_minute: int,
         *,
+        overrides: dict[str, tuple[int, int]] | None = None,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.limit = tokens_per_minute
+        self._overrides = overrides or {}
         self._clock = clock
         self._sleep = sleep
         self._used: dict[str, deque[tuple[float, int]]] = {}
 
+    def delay(self, model: str, estimated_tokens: int) -> float:
+        """Seconds until the oldest call leaves the window, or 0 if there is room now."""
+        window, now = self._used.setdefault(model, deque()), self._clock()
+        while window and now - window[0][0] >= 60.0:
+            window.popleft()
+        tokens, requests = self._overrides.get(model, (self.limit, None))
+        has_room = sum(n for _, n in window) + estimated_tokens <= tokens and (
+            requests is None or len(window) < requests
+        )
+        return 0.0 if not window or has_room else 60.0 - (now - window[0][0]) + 0.05
+
     def wait(self, model: str, estimated_tokens: int) -> None:
-        window = self._used.setdefault(model, deque())
-        while window:
-            now = self._clock()
-            while window and now - window[0][0] >= 60.0:
-                window.popleft()
-            if not window or sum(n for _, n in window) + estimated_tokens <= self.limit:
-                return
-            self._sleep(60.0 - (now - window[0][0]) + 0.05)
+        while (seconds := self.delay(model, estimated_tokens)) > 0:
+            self._sleep(seconds)
 
     def record(self, model: str, tokens: int) -> None:
         self._used.setdefault(model, deque()).append((self._clock(), tokens))
@@ -119,7 +129,17 @@ class LabelingRunner:
         self.gateway = pipeline.gateway
         self.run_dir = run_dir
         self.index_key = index_key
-        self.pacer = pacer or TokenPacer(pipeline.settings.tier_tokens_per_minute)
+        settings = pipeline.settings
+        self.models = {tier: settings.labeling_models(tier) for tier in ModelTier}
+        self.use_extra_host = settings.has_valid_cerebras_key()
+        extra_limits = (
+            settings.label_extra_tokens_per_minute,
+            settings.label_extra_requests_per_minute,
+        )
+        self.pacer = pacer or TokenPacer(
+            settings.tier_tokens_per_minute,
+            overrides={m: extra_limits for models in self.models.values() for m in models[1:]},
+        )
         self.progress = progress
 
         self.retrievals_path = run_dir / "retrievals.jsonl"
@@ -167,35 +187,48 @@ class LabelingRunner:
         report: LabelingReport,
         **kwargs: object,
     ) -> GenerationResult | None:
-        """Paced gateway call; returns None when the tier's model has no daily quota left."""
-        model = self.pipeline.settings.tier_spec(tier).model
-        if model in report.exhausted_models:
-            return None
-        if not self.gateway.dry_run:
-            estimate = _estimate_tokens(system_prompt + prompt) + EXPECTED_COMPLETION_TOKENS
-            self.pacer.wait(model, estimate)
-        try:
-            result = self.gateway.generate(
-                prompt,
-                tier=tier,
-                system_prompt=system_prompt,
-                query_for_log=item.query,
-                router_name=router_name,
-                **kwargs,  # type: ignore[arg-type]
-            )
-        except DailyQuotaExceededError:
-            report.exhausted_models.add(model)
-            self.progress(f"Daily quota used up for {model}; skipping it for now.")
-            return None
-        except litellm.RateLimitError as exc:
-            # Backoff did not clear it, so rest this model and let the others carry on
-            report.exhausted_models.add(model)
-            limit = re.search(r"\b(?:requests|tokens) per \w+(?: \(\w+\))?", str(exc))
-            detail = limit.group(0) if limit else "unspecified limit"
-            self.progress(f"Still rate limited on {model} ({detail}); skipping it for now.")
-            return None
-        self.pacer.record(model, result.total_tokens)
-        return result
+        """Paced call on whichever host is free soonest; None when none has quota left."""
+        estimate = _estimate_tokens(system_prompt + prompt) + EXPECTED_COMPLETION_TOKENS
+        # Without a key, saved answers from the extra host still count but it gets no new calls
+        usable = self.models[tier] if self.use_extra_host else self.models[tier][:1]
+        while hosts := [m for m in usable if m not in report.exhausted_models]:
+            model = hosts[0]
+            if not self.gateway.dry_run:
+                model = min(hosts, key=lambda m: self.pacer.delay(m, estimate))
+                self.pacer.wait(model, estimate)
+            try:
+                result = self.gateway.generate(
+                    prompt,
+                    tier=tier,
+                    model=model,
+                    system_prompt=system_prompt,
+                    query_for_log=item.query,
+                    router_name=router_name,
+                    **kwargs,  # type: ignore[arg-type]
+                )
+            except DailyQuotaExceededError:
+                report.exhausted_models.add(model)
+                self.progress(f"Daily quota used up for {model}; skipping it for now.")
+                continue
+            except litellm.RateLimitError as exc:
+                # Backoff did not clear it, so rest this model and let the others carry on
+                report.exhausted_models.add(model)
+                limit = re.search(r"\b(?:requests|tokens) per \w+(?: \(\w+\))?", str(exc))
+                detail = limit.group(0) if limit else "unspecified limit"
+                self.progress(f"Still rate limited on {model} ({detail}); skipping it for now.")
+                continue
+            except openai.BadRequestError:
+                raise
+            except openai.APIError as exc:
+                if model == self.models[tier][0]:
+                    raise
+                # Spent credits or a bad key on the extra host must not stop the main one
+                report.exhausted_models.add(model)
+                self.progress(f"{model} failed ({type(exc).__name__}); skipping it for now.")
+                continue
+            self.pacer.record(model, result.total_tokens)
+            return result
+        return None
 
     def _cut_off_by_old_limit(self, record: CompletionRecord) -> bool:
         """True for an answer truncated by a smaller output limit than the current one."""
@@ -212,10 +245,10 @@ class LabelingRunner:
     ) -> CompletionRecord | None:
         prompt = format_rag_prompt(item.query, retrieval.chunks)
         prompt_hash = text_hash(RAG_SYSTEM_PROMPT, prompt)
-        key = (item.query_id, tier, self.pipeline.settings.tier_spec(tier).model, prompt_hash)
-        cached = self._completions.get(key)
-        if cached is not None and not self._cut_off_by_old_limit(cached):
-            return cached
+        for model in self.models[tier]:
+            cached = self._completions.get((item.query_id, tier, model, prompt_hash))
+            if cached is not None and not self._cut_off_by_old_limit(cached):
+                return cached
         generation = self._call(
             prompt,
             tier=tier,
@@ -230,7 +263,7 @@ class LabelingRunner:
         record = CompletionRecord(
             query_id=item.query_id, tier=tier, prompt_hash=prompt_hash, generation=generation
         )
-        self._completions[key] = record
+        self._completions[(item.query_id, tier, generation.model, prompt_hash)] = record
         append_jsonl(self.completions_path, record)
         report.new_completions += 1
         return record
