@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Literal
+from typing import Literal, get_args
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from rag_router.schemas import ModelTier, TierPricing, TierSpec
+
+EmbeddingBackend = Literal["fastembed", "openrouter", "tfidf"]
+EMBEDDING_BACKENDS: tuple[EmbeddingBackend, ...] = get_args(EmbeddingBackend)
 
 
 class Settings(BaseSettings):
@@ -56,7 +59,7 @@ class Settings(BaseSettings):
     tier_tokens_per_minute: int = 8000  # Groq free-tier TPM per model; paces the labeling runner
 
     # RAG & embedding settings (FastEmbed runs 100% locally via ONNX — zero API cost)
-    embedding_backend: Literal["fastembed", "openrouter", "tfidf"] = "fastembed"
+    embedding_backend: EmbeddingBackend = "fastembed"
     embedding_model: str = "BAAI/bge-small-en-v1.5"
     default_top_k: int = 8
     chunk_size_chars: int = 700
@@ -79,6 +82,16 @@ class Settings(BaseSettings):
     def has_valid_cerebras_key(self) -> bool:
         key = (self.cerebras_api_key or "").strip()
         return bool(key) and key != "csk-your-key-here"
+
+    def has_key_for(self, model: str) -> bool:
+        """Whether `model` can be called; hosts without a known key, such as Ollama, need none."""
+        if model.startswith("groq/"):
+            return self.has_valid_groq_key()
+        if model.startswith("openrouter/"):
+            return self.has_valid_openrouter_key()
+        if model.startswith("cerebras/"):
+            return self.has_valid_cerebras_key()
+        return True
 
     def labeling_models(self, tier: ModelTier) -> list[str]:
         """Hosts whose answers count for a tier while labeling, the tier's own model first."""

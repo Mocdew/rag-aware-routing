@@ -356,6 +356,8 @@ export default function PlaygroundPage() {
             {health.indexedChunks} FAISS chunks ({health.embeddingBackend}) ·{" "}
             {health.liveCapable
               ? "Live Groq key active"
+              : health.groqConfigured
+              ? "Live calls unavailable (dry-run mode)"
               : "No GROQ_API_KEY (dry-run mode)"}
           </span>
         ) : (

@@ -124,7 +124,7 @@ TFIDF_LOOKUP_GAP = 0.09
 
 
 class HeuristicRAGPreviewRouter:
-    """Preview rule + RAG-feature router foreshadowing Week 2's learned Router v3.
+    """Hand-written rules over the retrieval features; the learned counterpart is Router v3.
 
     Escalation logic:
     1. Greetings / trivial conversational turns -> CHEAP.

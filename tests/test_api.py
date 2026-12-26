@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -12,6 +15,7 @@ from fastapi.testclient import TestClient
 from rag_router.api import create_app
 from rag_router.config import Settings
 from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
+from rag_router.rag.pipeline import RAGPipeline
 from rag_router.routers import HeuristicRAGPreviewRouter, QueryOnlyRouter
 from rag_router.schemas import ModelTier, RetrievalFeatures
 from rag_router.strategies import StrategyRegistry
@@ -322,6 +326,48 @@ def test_missing_litellm_defaults_to_dry_run(
     assert client.get("/api/health").json()["live_capable"] is False
     resp = client.post("/api/query", json={"query": "hi"})
     assert resp.json()["generation"]["dry_run"] is True
+
+
+def test_cerebras_tier_without_a_key_defaults_to_dry_run(tmp_path: Path) -> None:
+    settings = _settings(
+        tmp_path, groq_api_key="test-key", tier_cheap_model="cerebras/gpt-oss-120b"
+    )
+    client = TestClient(create_app(settings=settings))
+
+    assert client.get("/api/health").json()["live_capable"] is False
+    resp = client.post("/api/query", json={"query": "hi"})
+    assert resp.status_code == 200
+    assert resp.json()["generation"]["dry_run"] is True
+
+
+def test_index_from_another_embedding_model_is_rebuilt(tmp_path: Path) -> None:
+    settings = _settings(tmp_path)
+    RAGPipeline(settings=settings).ingest()
+    manifest = settings.vector_index_dir / "manifest.json"
+    current = json.loads(manifest.read_text(encoding="utf-8"))
+    manifest.write_text(json.dumps({**current, "embedder_name": "tfidf:1"}), encoding="utf-8")
+
+    client = TestClient(create_app(settings=settings))
+    assert client.get("/api/health").status_code == 200
+    assert json.loads(manifest.read_text(encoding="utf-8")) == current
+
+
+def test_simultaneous_first_requests_build_the_index_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ingest, calls = RAGPipeline.ingest, []
+
+    def slow_ingest(self: RAGPipeline, *args: object, **kwargs: object) -> object:
+        calls.append(1)
+        time.sleep(0.2)
+        return ingest(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(RAGPipeline, "ingest", slow_ingest)
+    client = TestClient(create_app(settings=_settings(tmp_path)))
+    with ThreadPoolExecutor(4) as pool:
+        responses = list(pool.map(lambda _: client.get("/api/health"), range(4)))
+    assert [r.status_code for r in responses] == [200] * 4
+    assert len(calls) == 1
 
 
 def test_unknown_api_path_is_json_even_with_a_site(tmp_path: Path) -> None:

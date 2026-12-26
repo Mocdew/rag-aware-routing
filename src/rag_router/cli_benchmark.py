@@ -10,7 +10,7 @@ from pathlib import Path
 from rich.console import Console
 from rich.table import Table
 
-from rag_router.config import Settings
+from rag_router.config import EMBEDDING_BACKENDS, Settings
 from rag_router.dataset import BenchmarkItem, BenchmarkPaths, QueryKind, build_benchmark
 from rag_router.eval.frontier import (
     FRONTIER_COLUMNS,
@@ -294,7 +294,7 @@ def register(sub: argparse._SubParsersAction) -> None:
     p_label.add_argument(
         "--wait", action="store_true", help="Keep running and wait for daily quota to refill"
     )
-    p_label.add_argument("--backend", choices=["fastembed", "openrouter", "tfidf"], default=None)
+    p_label.add_argument("--backend", choices=EMBEDDING_BACKENDS, default=None)
     p_label.set_defaults(func=cmd_label)
 
     p_train = sub.add_parser("train", parents=[common], help="Train routers v2 and v3")

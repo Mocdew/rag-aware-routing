@@ -107,7 +107,7 @@ class RetrievalFeatures(BaseModel):
     context_token_estimate: int
 
     def to_feature_dict(self) -> dict[str, float]:
-        """Flat numeric dictionary ready for tabular ML routers (Week 2 Router v3)."""
+        """Flat numeric dictionary ready for tabular ML routers such as v3."""
         return {
             "top1_score": float(self.top1_score),
             "min_topk_score": float(self.min_topk_score),

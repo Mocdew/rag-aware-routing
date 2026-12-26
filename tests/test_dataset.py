@@ -13,6 +13,7 @@ from rag_router.dataset.hotpot import passage_doc_id, select_records
 from rag_router.dataset.schemas import HotpotRecord
 from rag_router.dataset.split import interleaved_order
 from rag_router.jsonl import append_jsonl, read_jsonl
+from rag_router.schemas import Document
 
 REPO = Path(__file__).resolve().parents[1]
 BENCHMARK = REPO / "data" / "benchmark"
@@ -94,3 +95,12 @@ def test_append_repairs_a_line_cut_off_by_an_interruption(tmp_path: Path) -> Non
     assert read_jsonl(path, BenchmarkItem, skip_partial_tail=True) == [first]
     append_jsonl(path, second)
     assert read_jsonl(path, BenchmarkItem) == [first, second]
+
+
+def test_unicode_line_separators_stay_inside_one_row(tmp_path: Path) -> None:
+    """JSON leaves these characters unescaped, and `str.splitlines` breaks on them."""
+    path = tmp_path / "rows.jsonl"
+    doc = Document(doc_id="a", title="t", text="one\u2028two\u2029three\u0085four")
+    append_jsonl(path, doc)
+    append_jsonl(path, doc)
+    assert read_jsonl(path, Document) == [doc, doc]

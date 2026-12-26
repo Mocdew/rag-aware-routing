@@ -75,12 +75,12 @@ def to_training_examples(rows: list[LabeledQuery]) -> list[TrainingExample]:
     ]
 
 
-def _interval(samples: np.ndarray) -> tuple[float, float]:
+def bootstrap_interval(samples: np.ndarray) -> tuple[float, float]:
     low, high = np.percentile(samples, [2.5, 97.5])
     return round(float(low), 4), round(float(high), 4)
 
 
-def _resamples(n: int) -> np.ndarray:
+def bootstrap_resamples(n: int) -> np.ndarray:
     return np.random.default_rng(13).integers(0, n, size=(BOOTSTRAP_SAMPLES, n))
 
 
@@ -110,7 +110,7 @@ def evaluate_policy(
         policy=policy,
         queries=len(rows),
         pass_rate=round(float(passed.mean()), 4),
-        pass_rate_ci=_interval(passed[_resamples(len(rows))].mean(axis=1)),
+        pass_rate_ci=bootstrap_interval(passed[bootstrap_resamples(len(rows))].mean(axis=1)),
         avg_quality=round(float(np.mean([o.quality for o in outcomes])), 4),
         total_cost_usd=cost,
         cost_per_query_usd=cost / len(rows),
@@ -138,7 +138,7 @@ def compare_policies(
             ]
         )
 
-    idx = _resamples(len(rows))
+    idx = bootstrap_resamples(len(rows))
     pass_diff = column(candidate, "passed") - column(baseline, "passed")
     cost_new, cost_old = column(candidate, "cost_usd"), column(baseline, "cost_usd")
     cost_ratio = (cost_new[idx].sum(axis=1) / cost_old[idx].sum(axis=1) - 1) * 100
@@ -146,7 +146,7 @@ def compare_policies(
         candidate=candidate,
         baseline=baseline,
         pass_rate_diff=round(float(pass_diff.mean()), 4),
-        pass_rate_ci=_interval(pass_diff[idx].mean(axis=1)),
+        pass_rate_ci=bootstrap_interval(pass_diff[idx].mean(axis=1)),
         cost_diff_pct=round(float(cost_new.sum() / cost_old.sum() - 1) * 100, 2),
-        cost_diff_ci=_interval(cost_ratio),
+        cost_diff_ci=bootstrap_interval(cost_ratio),
     )

@@ -11,7 +11,7 @@ from pydantic import BaseModel, ValidationError
 M = TypeVar("M", bound=BaseModel)
 
 
-def read_jsonl(  # noqa: UP047 - pyproject still allows Python 3.11
+def read_jsonl(
     path: Path | str, model: type[M], *, skip_partial_tail: bool = False
 ) -> list[M]:
     """Read models from `path` (empty list if missing).
@@ -21,7 +21,8 @@ def read_jsonl(  # noqa: UP047 - pyproject still allows Python 3.11
     file = Path(path)
     if not file.exists():
         return []
-    lines = [ln for ln in file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    # Not splitlines(): it also breaks on characters that JSON leaves unescaped, such as U+2028
+    lines = [ln for ln in file.read_text(encoding="utf-8").split("\n") if ln.strip()]
     rows: list[M] = []
     for idx, line in enumerate(lines):
         try:

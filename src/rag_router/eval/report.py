@@ -102,7 +102,7 @@ def verdict(diff: PairedDifference) -> str:
     return summary
 
 
-def _table(header: tuple[str, ...], rows: list[list[str]]) -> str:
+def markdown_table(header: tuple[str, ...], rows: list[list[str]]) -> str:
     lines = ["| " + " | ".join(header) + " |", "|" + " --- |" * len(header)]
     return "\n".join([*lines, *("| " + " | ".join(row) + " |" for row in rows)])
 
@@ -119,7 +119,7 @@ def to_markdown(report: BenchmarkReport) -> str:
         "",
         "## Policies",
         "",
-        _table(POLICY_COLUMNS, [policy_row(r) for r in report.policies]),
+        markdown_table(POLICY_COLUMNS, [policy_row(r) for r in report.policies]),
         "",
         verdict(report.v3_vs_v2),
         "",
@@ -128,7 +128,7 @@ def to_markdown(report: BenchmarkReport) -> str:
         parts += [
             f"### {source} only ({results[0].queries} queries)",
             "",
-            _table(POLICY_COLUMNS, [policy_row(r) for r in results]),
+            markdown_table(POLICY_COLUMNS, [policy_row(r) for r in results]),
             "",
         ]
     parts += [
@@ -137,7 +137,7 @@ def to_markdown(report: BenchmarkReport) -> str:
         (f"Cross-validated on the training split with v3's model family "
         f"({report.v3_model_family}). Lower log loss is better."),
         "",
-        _table(
+        markdown_table(
             ("Feature set", "Log loss", "Macro-F1", "Accuracy", "Utility"),
             [
                 [name, *(f"{m[k]:.3f}" for k in ("log_loss", "macro_f1", "accuracy", "utility"))]
@@ -147,7 +147,7 @@ def to_markdown(report: BenchmarkReport) -> str:
         "",
         "Permutation importance (rise in held-out log loss when the feature is shuffled):",
         "",
-        _table(
+        markdown_table(
             ("Feature", "Importance"),
             [[k, f"{v:+.4f}"] for k, v in report.permutation_importance.items()],
         ),
