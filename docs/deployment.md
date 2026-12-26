@@ -5,7 +5,7 @@ There are two ways to host this project:
 - **Vercel** hosts the site and the API. Answers are simulated until you add a Groq key. This is the current setup.
 - **A container** serves the site and the full API on one port, and can make live model calls.
 
-The container has not been deployed anywhere, and it has not been run yet. See [What was tested](#what-was-tested).
+The container runs in CI with simulated answers, but it has not been deployed anywhere. See [What was tested](#what-was-tested).
 
 ## Before you add a key
 
@@ -131,21 +131,21 @@ Any host that builds a Dockerfile should work:
 
 ## What was tested
 
-Tested on 26 December 2026, on an Apple silicon Mac (`linux/arm64`):
+The [CI workflow](../.github/workflows/ci.yml) runs on every pull request and every push to `main`. Its container job uses `linux/amd64`, has no API key, and checks that:
 
-- Every step in the Dockerfile ran, including the site export, the Python install and the index build. The code has changed since that build.
-- scikit-learn 1.10.0 was installed, the version the trained routers need.
-- The image is set to run as the non-root user `app`, and no key is set in its environment.
+- The image builds from the `Dockerfile` and the container starts.
+- `/api/health` reports `ok`, a loaded search index and no live-call support.
+- `/numbers` loads and includes the benchmark results.
+- One dry-run `POST /api/query` returns a simulated answer.
 
-**The build did not finish cleanly.** The computer ran out of disk space while Docker was unpacking the image, so no container has started.
+An earlier build on an Apple silicon Mac (`linux/arm64`) ran every step in the Dockerfile, but the computer ran out of disk space while unpacking the image. No container has been started on `linux/arm64`.
 
 Not tested:
 
-- The pages, API and health check in a running container
-- Changing `PORT`, writing the cost log, and mounting a volume
+- The other pages and API endpoints in a running container
+- Docker's own `HEALTHCHECK`
+- Changing `PORT`, reading back the cost log, and mounting a volume
 - Memory use
-- Whether the benchmark results appear on the site inside the image
 - Searching the image's files for `.env` files (`.dockerignore` excludes them)
 - `fastembed` or live model calls in the container
-- A `linux/amd64` build
 - Any deployment to Pxxl or another container host
