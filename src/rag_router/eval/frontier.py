@@ -1,0 +1,387 @@
+"""Cost-vs-quality frontier: replay five strategies over cached answers at zero API cost.
+
+Operating thresholds come from the training split only: routers v2 and v3 keep the threshold they
+were trained with, and the cascade threshold is tuned here on training queries. The other sweep
+points show how the test split responds to the threshold. They are descriptive, and picking the
+best of them would leak test data, so only tuned and fixed points are fair to compare.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from collections.abc import Callable, Iterator
+from pathlib import Path
+
+import numpy as np
+
+from rag_router.cascade.checker import check_answer
+from rag_router.cascade.engine import CASCADE_NAME
+from rag_router.eval.frontier_chart import render_svg
+from rag_router.eval.frontier_schemas import FrontierPoint, FrontierReport
+from rag_router.eval.policies import (
+    LabeledQuery,
+    _interval,
+    _resamples,
+    to_training_examples,
+)
+from rag_router.eval.report import _table
+from rag_router.jsonl import read_jsonl
+from rag_router.labeling.runner import text_hash
+from rag_router.labeling.schemas import CompletionRecord, RetrievalRecord
+from rag_router.rag.prompts import RAG_SYSTEM_PROMPT, format_rag_prompt
+from rag_router.routers import QueryMLRouter, RAGAwareRouter, RuleBasedRouter
+from rag_router.routers.rag_aware import feature_matrix
+from rag_router.routers.training import (
+    DEFAULT_COST_WEIGHT,
+    TIERS,
+    TrainingExample,
+    decide,
+    predict_tier_proba,
+)
+from rag_router.schemas import GenerationResult, ModelTier, RetrievalResult
+
+SWEEP_GRID = tuple(round(i * 0.05, 2) for i in range(21))
+FIXED_STRATEGY = "fixed"
+
+
+# -- cached answers -----------------------------------------------------------------------------
+
+
+class AnswerCache:
+    """Finds the retrieval and answers that each label was scored on in the append-only caches."""
+
+    def __init__(self, run_dir: Path) -> None:
+        self._retrievals: dict[str, list[RetrievalResult]] = defaultdict(list)
+        for r in read_jsonl(run_dir / "retrievals.jsonl", RetrievalRecord, skip_partial_tail=True):
+            self._retrievals[r.query_id].append(r.retrieval)
+        # Cost tells a relabeled or different model's answer to the same prompt apart
+        self._completions = {
+            (c.query_id, c.tier, c.prompt_hash, c.generation.total_cost_usd): c.generation
+            for c in read_jsonl(
+                run_dir / "completions.jsonl", CompletionRecord, skip_partial_tail=True
+            )
+        }
+
+    def lookup(self, row: LabeledQuery) -> tuple[RetrievalResult, list[GenerationResult]]:
+        """The label's retrieval and its answers in tier order."""
+        item, label = row.item, row.label
+        for retrieval in reversed(self._retrievals[item.query_id]):
+            if retrieval.query != item.query or retrieval.features != label.features:
+                continue
+            prompt_hash = text_hash(
+                RAG_SYSTEM_PROMPT, format_rag_prompt(item.query, retrieval.chunks)
+            )
+            answers = [
+                self._completions.get(
+                    (item.query_id, t, prompt_hash, label.outcomes[t].cost_usd)
+                )
+                for t in TIERS
+            ]
+            if None not in answers:
+                return retrieval, answers
+        raise ValueError(
+            f"The cached answers for {item.query_id} do not match its label. "
+            "Rerun `rag-router label` to bring them back in line."
+        )
+
+
+def confidence_matrix(rows: list[LabeledQuery], cache: AnswerCache) -> np.ndarray:
+    """Answer-check confidence per query (rows) and tier (columns)."""
+    matrix = np.zeros((len(rows), len(TIERS)))
+    for i, row in enumerate(rows):
+        retrieval, answers = cache.lookup(row)
+        matrix[i] = [
+            check_answer(row.item.query, retrieval.chunks, a).confidence for a in answers
+        ]
+    return matrix
+
+
+# -- cascade replay -----------------------------------------------------------------------------
+
+
+def cascade_ranks(confidence: np.ndarray, threshold: float) -> np.ndarray:
+    """Rank of the tier where `run_cascade` would stop for each query."""
+    accepted = confidence >= threshold
+    accepted[:, -1] = True
+    return accepted.argmax(axis=1)
+
+
+def cascade_utility(
+    ranks: np.ndarray, examples: list[TrainingExample], cost_weight: float
+) -> float:
+    """`routing_utility`, except that a query pays for every attempt up to its final tier."""
+    rows = np.arange(len(examples))
+    passed = np.array([ex.passed for ex in examples], dtype=float)
+    cost = np.array([ex.cost_usd for ex in examples])
+    top_cost = cost[:, -1].sum()
+    spent = cost.cumsum(axis=1)[rows, ranks].sum()
+    relative_cost = spent / top_cost if top_cost > 0 else 0.0
+    return float(passed[rows, ranks].mean() - cost_weight * relative_cost)
+
+
+def tune_cascade_threshold(
+    confidence: np.ndarray, examples: list[TrainingExample], cost_weight: float
+) -> float:
+    """Best threshold on training queries; ties go to the lower one."""
+    return max(
+        SWEEP_GRID,
+        key=lambda t: (
+            round(cascade_utility(cascade_ranks(confidence, t), examples, cost_weight), 6),
+            -t,
+        ),
+    )
+
+
+# -- scoring ------------------------------------------------------------------------------------
+
+
+def score_point(
+    rows: list[LabeledQuery],
+    ranks: np.ndarray,
+    *,
+    strategy: str,
+    label: str,
+    threshold: float | None = None,
+    tuned: bool = False,
+) -> FrontierPoint:
+    """Score one final tier per query; the cascade also pays for the tiers below it."""
+
+    def column(attr: str) -> np.ndarray:
+        return np.array(
+            [[float(getattr(r.label.outcomes[t], attr)) for t in TIERS] for r in rows]
+        )
+
+    idx = np.arange(len(rows))
+    is_cascade = strategy == CASCADE_NAME
+    cost, latency = column("cost_usd"), column("latency_ms")
+    top_cost = cost[:, -1].sum()
+    if is_cascade:
+        cost, latency = cost.cumsum(axis=1), latency.cumsum(axis=1)
+    passed = column("passed")[idx, ranks]
+    spent = cost[idx, ranks].sum()
+    return FrontierPoint(
+        strategy=strategy,
+        label=label,
+        threshold=threshold,
+        tuned=tuned,
+        pass_rate=round(float(passed.mean()), 4),
+        pass_rate_ci=_interval(passed[_resamples(len(rows))].mean(axis=1)),
+        avg_quality=round(float(column("quality")[idx, ranks].mean()), 4),
+        cost_per_query_usd=round(float(spent / len(rows)), 10),
+        savings_vs_top_pct=round(float(1 - spent / top_cost) * 100, 2) if top_cost else 0.0,
+        avg_latency_ms=round(float(latency[idx, ranks].mean()), 2),
+        avg_calls=round(float(ranks.mean()) + 1, 4) if is_cascade else 1.0,
+        tier_share={t: round(float((ranks == t.rank).mean()), 4) for t in TIERS},
+        on_frontier=False,
+    )
+
+
+def sweep(
+    rows: list[LabeledQuery],
+    choose: Callable[[float], np.ndarray],
+    *,
+    strategy: str,
+    label: str,
+    tuned_threshold: float,
+) -> Iterator[FrontierPoint]:
+    """One point per threshold, skipping untuned ones that change no decision."""
+    previous: np.ndarray | None = None
+    for threshold in sorted({*SWEEP_GRID, float(tuned_threshold)}):
+        ranks = choose(threshold)
+        tuned = threshold == tuned_threshold
+        if tuned or previous is None or not np.array_equal(ranks, previous):
+            yield score_point(
+                rows,
+                ranks,
+                strategy=strategy,
+                label=f"{label} @ {threshold:.2f}",
+                threshold=threshold,
+                tuned=tuned,
+            )
+        previous = ranks
+
+
+def _is_fair(p: FrontierPoint) -> bool:
+    """True for points that never saw the test split: tuned on training data, or no threshold."""
+    return p.tuned or p.threshold is None
+
+
+def mark_frontier(points: list[FrontierPoint]) -> list[FrontierPoint]:
+    """Flag the fair points that no other fair point dominates; exact ties both stay.
+
+    Untuned sweep points are left out, or thresholds that got lucky on test would set the bar.
+    """
+    fair = [p for p in points if _is_fair(p)]
+
+    def dominated(p: FrontierPoint) -> bool:
+        return any(
+            q.pass_rate >= p.pass_rate
+            and q.cost_per_query_usd <= p.cost_per_query_usd
+            and (q.pass_rate > p.pass_rate or q.cost_per_query_usd < p.cost_per_query_usd)
+            for q in fair
+        )
+
+    return [
+        p.model_copy(update={"on_frontier": _is_fair(p) and not dominated(p)}) for p in points
+    ]
+
+
+def _check_cost_weight(router: QueryMLRouter | RAGAwareRouter, cost_weight: float) -> None:
+    """Thresholds tuned for different trade-offs would not be a fair comparison."""
+    trained = router.metadata.get("cost_weight", cost_weight)
+    if trained != cost_weight:
+        raise ValueError(
+            f"{router.name} was trained with cost weight {trained}, not {cost_weight}. "
+            f"Pass --cost-weight {trained}, or retrain with `rag-router train "
+            f"--cost-weight {cost_weight}`."
+        )
+
+
+def build_frontier(
+    test_rows: list[LabeledQuery],
+    train_rows: list[LabeledQuery],
+    *,
+    total: int,
+    run_dir: Path,
+    models_dir: Path,
+    cost_weight: float = DEFAULT_COST_WEIGHT,
+) -> FrontierReport:
+    for split, rows in (("test", test_rows), ("training", train_rows)):
+        if not rows:
+            raise ValueError(f"No labeled {split} queries yet. Run `rag-router label` first.")
+    v1, v3 = RuleBasedRouter(), RAGAwareRouter.load(models_dir)
+    v2 = v3.query_router
+    for router in (v2, v3):
+        _check_cost_weight(router, cost_weight)
+
+    queries = [r.item.query for r in test_rows]
+    v2_proba = v2.predict_proba(queries)
+    v3_proba = predict_tier_proba(
+        v3.model, feature_matrix(queries, [r.label.features for r in test_rows], v2_proba)
+    )
+    cache = AnswerCache(run_dir)
+    confidence = confidence_matrix(test_rows, cache)
+    cascade_threshold = tune_cascade_threshold(
+        confidence_matrix(train_rows, cache), to_training_examples(train_rows), cost_weight
+    )
+
+    points = [
+        score_point(
+            test_rows,
+            np.full(len(test_rows), tier.rank),
+            strategy=FIXED_STRATEGY,
+            label=f"Always {tier.value}",
+        )
+        for tier in TIERS
+    ]
+    v1_ranks = np.array([v1.route(q).tier.rank for q in queries])
+    points.append(score_point(test_rows, v1_ranks, strategy=v1.name, label="Router v1"))
+    for strategy, label, choose, tuned in (
+        (v2.name, "Router v2", lambda t: decide(v2_proba, t), v2.threshold),
+        (v3.name, "Router v3", lambda t: decide(v3_proba, t), v3.threshold),
+        (CASCADE_NAME, "Cascade", lambda t: cascade_ranks(confidence, t), cascade_threshold),
+    ):
+        points += sweep(test_rows, choose, strategy=strategy, label=label, tuned_threshold=tuned)
+    return FrontierReport(
+        dry_run=any(r.label.dry_run for r in [*test_rows, *train_rows]),
+        test_queries_labeled=len(test_rows),
+        test_queries_total=total,
+        train_queries_labeled=len(train_rows),
+        cost_weight=cost_weight,
+        points=mark_frontier(points),
+    )
+
+
+# -- output -------------------------------------------------------------------------------------
+
+FRONTIER_COLUMNS = (
+    "Strategy",
+    "Pass rate (95% CI)",
+    "Avg quality",
+    "Cost / query",
+    "Savings vs top",
+    "Latency",
+    "Calls",
+    "Cheap / mid / top",
+    "Frontier",
+)
+
+
+def operating_points(report: FrontierReport) -> list[FrontierPoint]:
+    """Fair points only: tuned thresholds first, then strategies without one."""
+    return sorted(filter(_is_fair, report.points), key=lambda p: not p.tuned)
+
+
+def tuned_cascade_threshold(report: FrontierReport) -> float:
+    return next(
+        p.threshold
+        for p in report.points
+        if p.strategy == CASCADE_NAME and p.tuned and p.threshold is not None
+    )
+
+
+def point_row(p: FrontierPoint) -> list[str]:
+    low, high = p.pass_rate_ci
+    return [
+        p.label,
+        f"{p.pass_rate:.1%} ({low:.0%}-{high:.0%})",
+        f"{p.avg_quality:.3f}",
+        f"${p.cost_per_query_usd:.6f}",
+        f"{p.savings_vs_top_pct:.1f}%",
+        f"{p.avg_latency_ms:,.0f} ms",
+        f"{p.avg_calls:.2f}",
+        " / ".join(f"{p.tier_share[t]:.0%}" for t in ModelTier),
+        "yes" if p.on_frontier else "",
+    ]
+
+
+def to_markdown(report: FrontierReport) -> str:
+    parts = ["# Cost vs quality frontier", ""]
+    if report.dry_run:
+        parts += ["> **Dry run: answers and scores are simulated. Do not cite these numbers.**", ""]
+    if report.test_queries_labeled < report.test_queries_total:
+        parts += ["> **Partial labels: results will change as labeling continues.**", ""]
+    swept = [p for p in report.points if not p.tuned and p.threshold is not None]
+    parts += [
+        (f"Test queries: {report.test_queries_labeled} labeled of {report.test_queries_total}. "
+        f"Thresholds tuned on {report.train_queries_labeled} training queries with cost weight "
+        f"{report.cost_weight:g}."),
+        "",
+        "## Operating points",
+        "",
+        "Tuned thresholds first, then strategies without one. These are the fair comparisons.",
+        "",
+        _table(FRONTIER_COLUMNS, [point_row(p) for p in operating_points(report)]),
+        "",
+        "## Threshold sweeps",
+        "",
+        ("Descriptive only: these thresholds were not chosen on training data, so the best row "
+        "here is not a fair result."),
+        "",
+        _table(FRONTIER_COLUMNS, [point_row(p) for p in swept]),
+        "",
+        "## Notes",
+        "",
+        "- Cascade cost and latency add up every attempt; quality comes from the final answer.",
+        ("- Frontier: no other operating point is at least as good and as cheap, and better on "
+        "one of the two. Sweep points are not considered."),
+        "- Confidence intervals are wide on a small split, so small gaps may be noise.",
+        "- Thresholds that change no decision from the previous one are left out.",
+        "",
+    ]
+    return "\n".join(parts)
+
+
+def save_frontier(report: FrontierReport, directory: Path) -> tuple[Path, Path, Path]:
+    """Write the JSON, Markdown and SVG versions, in that order."""
+    directory.mkdir(parents=True, exist_ok=True)
+    stem = "frontier-dry-run" if report.dry_run else "frontier"
+    contents = {
+        "json": report.model_dump_json(indent=2) + "\n",
+        "md": to_markdown(report),
+        "svg": render_svg(report),
+    }
+    paths = tuple(directory / f"{stem}.{suffix}" for suffix in contents)
+    for path, text in zip(paths, contents.values(), strict=True):
+        path.write_text(text, encoding="utf-8")
+    return paths  # type: ignore[return-value]

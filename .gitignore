@@ -35,4 +35,5 @@ web/*.tsbuildinfo
 # Simulated benchmark runs and models trained on them
 data/benchmark/runs/dry-run/
 data/benchmark/results/report-dry-run.*
+data/benchmark/results/frontier-dry-run.*
 data/models/dry-run/

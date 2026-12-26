@@ -82,6 +82,23 @@ interface ApiGeneration {
   dry_run: boolean;
 }
 
+interface CascadeStep {
+  tier: ModelTierKey;
+  generation: ApiGeneration;
+  check: { confidence: number; reason: string };
+  escalated: boolean;
+}
+
+interface CascadeTrace {
+  threshold: number;
+  total_cost_usd: number;
+  total_latency_ms: number;
+  steps: CascadeStep[];
+  interrupted_by: string | null;
+}
+
+type RouterChoice = "rag-heuristic" | "query-only" | "fixed" | "cascade";
+
 interface SingleQueryResult {
   query: string;
   router_name: string;
@@ -100,6 +117,7 @@ interface SingleQueryResult {
     savings_vs_top_usd: number;
     savings_vs_top_pct: number;
   };
+  cascade: CascadeTrace | null;
 }
 
 interface CompareTiersResult {
@@ -159,16 +177,32 @@ const PRESETS = [
   },
 ];
 
+function cascadeSavings(pct: number): string {
+  return pct < 0
+    ? `cost ${Math.abs(pct).toFixed(1)}% more than Always-Top`
+    : `saved ${pct.toFixed(1)}% vs Always-Top`;
+}
+
+function cascadeOutcome(
+  step: CascadeStep,
+  next: CascadeStep | undefined,
+  interruptedBy: string | null
+): string {
+  if (next) return `below threshold, escalated to ${next.tier.toUpperCase()}`;
+  if (interruptedBy) return `below threshold, but the next tier failed (${interruptedBy})`;
+  return step.tier === "top" ? "kept, no stronger tier" : "met threshold, kept";
+}
+
 export default function PlaygroundPage() {
   const [health, setHealth] = useState<HealthState | null>(null);
   const [logs, setLogs] = useState<LogsState | null>(null);
 
   const [mode, setMode] = useState<"route" | "compare">("route");
   const [query, setQuery] = useState(PRESETS[1].query);
-  const [routerChoice, setRouterChoice] = useState<
-    "rag-heuristic" | "query-only" | "fixed"
-  >("rag-heuristic");
+  const [routerChoice, setRouterChoice] =
+    useState<RouterChoice>("rag-heuristic");
   const [fixedTier, setFixedTier] = useState<ModelTierKey>("cheap");
+  const [cascadeThreshold, setCascadeThreshold] = useState(0.7);
   const [dryRunChoice, setDryRunChoice] = useState<boolean | null>(null);
 
   // Default to live calls when the gateway has a key, until the user picks.
@@ -231,6 +265,7 @@ export default function PlaygroundPage() {
             query,
             router: routerChoice,
             tier: fixedTier,
+            cascade_threshold: cascadeThreshold,
             top_k: 5,
             dry_run: dryRun,
           }),
@@ -379,15 +414,14 @@ export default function PlaygroundPage() {
                   <select
                     value={routerChoice}
                     onChange={(e) =>
-                      setRouterChoice(
-                        e.target.value as "rag-heuristic" | "query-only" | "fixed"
-                      )
+                      setRouterChoice(e.target.value as RouterChoice)
                     }
                     className="rounded-lg border border-line bg-paper px-2.5 py-1.5 text-ink"
                   >
                     <option value="rag-heuristic">RAG-aware (13 signals)</option>
                     <option value="query-only">Query-only (retrieval-blind)</option>
                     <option value="fixed">Pinned fixed tier</option>
+                    <option value="cascade">Cascade (cheap first)</option>
                   </select>
                 </label>
 
@@ -405,6 +439,26 @@ export default function PlaygroundPage() {
                       <option value="mid">MID (Qwen 3.8 27B)</option>
                       <option value="top">TOP (gpt-oss-120b)</option>
                     </select>
+                  </label>
+                )}
+
+                {routerChoice === "cascade" && (
+                  <label className="flex items-center gap-2 text-muted">
+                    <span>Escalate below:</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={cascadeThreshold}
+                      onChange={(e) =>
+                        setCascadeThreshold(Number(e.target.value))
+                      }
+                      className="w-28 accent-current cursor-pointer"
+                    />
+                    <span className="text-ink">
+                      {cascadeThreshold.toFixed(2)}
+                    </span>
                   </label>
                 )}
               </>
@@ -531,41 +585,118 @@ export default function PlaygroundPage() {
               </span>
             </li>
 
-            <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 border-t border-line px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6">
-              <span className="font-mono text-[14px] text-faint">3</span>
-              <code className="font-mono text-[14px] sm:text-[15px] text-ink">
-                route_query{" "}
-                <span className="text-muted">
-                  {singleResult.router_name} →{" "}
-                  {singleResult.selected_tier.toUpperCase()}
-                </span>
-              </code>
-              <span className="col-start-2 sm:col-start-3 font-mono text-[13px] text-ink sm:text-right">
-                {singleResult.counterfactual.savings_vs_top_pct > 0.5
-                  ? `saved ${singleResult.counterfactual.savings_vs_top_pct.toFixed(
-                      1
-                    )}% vs Always-Top`
-                  : "0% saved (Top tier)"}
-                {singleResult.generation.dry_run ? " (estimate)" : ""}
-              </span>
-            </li>
+            {singleResult.cascade ? (
+              <>
+                <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 border-t border-line px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6">
+                  <span className="font-mono text-[14px] text-faint">3</span>
+                  <code className="font-mono text-[14px] sm:text-[15px] text-ink">
+                    start_cascade{" "}
+                    <span className="text-muted">
+                      threshold={singleResult.cascade.threshold.toFixed(2)}
+                    </span>
+                  </code>
+                  <span className="col-start-2 sm:col-start-3 font-mono text-[13px] text-muted sm:text-right">
+                    cheapest tier first
+                  </span>
+                </li>
 
-            <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 border-t border-line px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6">
-              <span className="font-mono text-[14px] text-faint">4</span>
-              <code className="font-mono text-[14px] sm:text-[15px] text-ink">
-                generate_llm{" "}
-                <span className="text-muted">
-                  {singleResult.generation.model} ·{" "}
-                  {singleResult.generation.prompt_tokens} in /{" "}
-                  {singleResult.generation.completion_tokens} out
-                </span>
-              </code>
-              <span className="col-start-2 sm:col-start-3 font-mono text-[13px] text-muted sm:text-right">
-                ${singleResult.generation.total_cost_usd.toFixed(6)} ·{" "}
-                {singleResult.generation.latency_ms.toFixed(1)} ms
-                {singleResult.generation.dry_run ? " (dry-run)" : ""}
-              </span>
-            </li>
+                {singleResult.cascade.steps.map((step, i, steps) => (
+                  <li
+                    key={step.tier}
+                    className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 border-t border-line px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6"
+                  >
+                    <span className="font-mono text-[14px] text-faint">
+                      {i + 4}
+                    </span>
+                    <code className="min-w-0 break-words font-mono text-[14px] sm:text-[15px] text-ink">
+                      generate_llm{" "}
+                      <span className="text-muted">
+                        {step.tier.toUpperCase()} · {step.generation.model}
+                      </span>
+                    </code>
+                    <span className="col-start-2 sm:col-start-3 font-mono text-[13px] text-muted sm:text-right">
+                      ${step.generation.total_cost_usd.toFixed(6)} ·{" "}
+                      {step.generation.latency_ms.toFixed(1)} ms
+                      {step.generation.dry_run ? " (dry-run)" : ""}
+                    </span>
+                    <p className="col-start-2 text-[13.5px] leading-relaxed text-muted sm:col-end-4">
+                      <span className="text-ink">
+                        {step.generation.dry_run
+                          ? "Simulated confidence"
+                          : "Confidence"}{" "}
+                        {step.check.confidence.toFixed(4)}
+                      </span>
+                      :{" "}
+                      {cascadeOutcome(
+                        step,
+                        steps[i + 1],
+                        singleResult.cascade?.interrupted_by ?? null
+                      )}
+                      .
+                      {step.generation.dry_run ? "" : ` ${step.check.reason}`}
+                    </p>
+                  </li>
+                ))}
+
+                <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 border-t border-line px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6">
+                  <span className="font-mono text-[14px] text-faint">
+                    {singleResult.cascade.steps.length + 4}
+                  </span>
+                  <code className="font-mono text-[14px] sm:text-[15px] text-ink">
+                    return_answer{" "}
+                    <span className="text-muted">
+                      {singleResult.selected_tier.toUpperCase()} · total $
+                      {singleResult.cascade.total_cost_usd.toFixed(6)} ·{" "}
+                      {singleResult.cascade.total_latency_ms.toFixed(1)} ms
+                    </span>
+                  </code>
+                  <span className="col-start-2 sm:col-start-3 font-mono text-[13px] text-ink sm:text-right">
+                    {cascadeSavings(
+                      singleResult.counterfactual.savings_vs_top_pct
+                    )}
+                    {singleResult.generation.dry_run ? " (estimate)" : ""}
+                  </span>
+                </li>
+              </>
+            ) : (
+              <>
+                <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 border-t border-line px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6">
+                  <span className="font-mono text-[14px] text-faint">3</span>
+                  <code className="font-mono text-[14px] sm:text-[15px] text-ink">
+                    route_query{" "}
+                    <span className="text-muted">
+                      {singleResult.router_name} →{" "}
+                      {singleResult.selected_tier.toUpperCase()}
+                    </span>
+                  </code>
+                  <span className="col-start-2 sm:col-start-3 font-mono text-[13px] text-ink sm:text-right">
+                    {singleResult.counterfactual.savings_vs_top_pct > 0.5
+                      ? `saved ${singleResult.counterfactual.savings_vs_top_pct.toFixed(
+                          1
+                        )}% vs Always-Top`
+                      : "0% saved (Top tier)"}
+                    {singleResult.generation.dry_run ? " (estimate)" : ""}
+                  </span>
+                </li>
+
+                <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 border-t border-line px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6">
+                  <span className="font-mono text-[14px] text-faint">4</span>
+                  <code className="font-mono text-[14px] sm:text-[15px] text-ink">
+                    generate_llm{" "}
+                    <span className="text-muted">
+                      {singleResult.generation.model} ·{" "}
+                      {singleResult.generation.prompt_tokens} in /{" "}
+                      {singleResult.generation.completion_tokens} out
+                    </span>
+                  </code>
+                  <span className="col-start-2 sm:col-start-3 font-mono text-[13px] text-muted sm:text-right">
+                    ${singleResult.generation.total_cost_usd.toFixed(6)} ·{" "}
+                    {singleResult.generation.latency_ms.toFixed(1)} ms
+                    {singleResult.generation.dry_run ? " (dry-run)" : ""}
+                  </span>
+                </li>
+              </>
+            )}
           </ol>
 
           <figure className="space-y-2">
@@ -778,7 +909,8 @@ export default function PlaygroundPage() {
               </span>{" "}
               vs Always-Top ${logs.summary.always_top_cost_usd.toFixed(5)} (
               <strong className="text-ink">
-                {logs.summary.savings_vs_top_pct.toFixed(1)}% saved
+                {Math.abs(logs.summary.savings_vs_top_pct).toFixed(1)}%{" "}
+                {logs.summary.savings_vs_top_pct < 0 ? "more" : "saved"}
               </strong>
               )
             </p>

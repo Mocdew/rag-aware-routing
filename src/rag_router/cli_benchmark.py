@@ -1,4 +1,4 @@
-"""CLI subcommands for the benchmark: build-dataset, label, train and evaluate."""
+"""CLI subcommands for the benchmark: build-dataset, label, train, evaluate and frontier."""
 
 from __future__ import annotations
 
@@ -12,6 +12,14 @@ from rich.table import Table
 
 from rag_router.config import Settings
 from rag_router.dataset import BenchmarkItem, BenchmarkPaths, QueryKind, build_benchmark
+from rag_router.eval.frontier import (
+    FRONTIER_COLUMNS,
+    build_frontier,
+    operating_points,
+    point_row,
+    save_frontier,
+    tuned_cascade_threshold,
+)
 from rag_router.eval.policies import LabeledQuery, join_labels, to_training_examples
 from rag_router.eval.report import (
     POLICY_COLUMNS,
@@ -226,6 +234,42 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_frontier(args: argparse.Namespace) -> int:
+    test_rows, total = _load_labeled(args, "test")
+    train_rows, _ = _load_labeled(args, "train")
+    try:
+        report = build_frontier(
+            test_rows,
+            train_rows,
+            total=total,
+            run_dir=_paths(args).runs(dry_run=args.dry_run),
+            models_dir=_models_dir(args),
+            cost_weight=args.cost_weight,
+        )
+    except (ValueError, FileNotFoundError, RuntimeError) as exc:
+        console.print(f"[bold red]Error:[/bold red] {exc}")
+        return 1
+    if report.dry_run:
+        console.print("[bold yellow]DRY RUN: answers and scores are simulated.[/bold yellow]")
+    if len(test_rows) < total:
+        console.print(f"[yellow]Partial labels: {len(test_rows)} of {total} test queries.[/yellow]")
+    table = Table(title=f"Tuned and fixed strategies on {len(test_rows)} held-out queries")
+    for column in FRONTIER_COLUMNS:
+        table.add_column(column)
+    for point in operating_points(report):
+        table.add_row(*point_row(point))
+    console.print(table)
+    threshold = tuned_cascade_threshold(report)
+    console.print(
+        f"Cascade threshold tuned on {len(train_rows)} training queries: "
+        f"[bold]{threshold:.2f}[/bold]. Use it with "
+        f"`rag-router query --router cascade --threshold {threshold:.2f}`."
+    )
+    for path in save_frontier(report, _paths(args).results):
+        console.print(f"Wrote [cyan]{path}[/cyan]")
+    return 0
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     common = argparse.ArgumentParser(add_help=False)
     common.add_argument("--benchmark-dir", default="data/benchmark", help="Benchmark root")
@@ -253,16 +297,26 @@ def register(sub: argparse._SubParsersAction) -> None:
     p_label.set_defaults(func=cmd_label)
 
     p_train = sub.add_parser("train", parents=[common], help="Train routers v2 and v3")
-    p_train.add_argument(
-        "--cost-weight",
-        type=float,
-        default=DEFAULT_COST_WEIGHT,
-        help="Pass rate worth giving up to save 100%% of always-top cost",
-    )
     p_eval = sub.add_parser(
         "evaluate", parents=[common], help="Compare 7 policies on the held-out split (no API calls)"
     )
-    for parser, func in ((p_train, cmd_train), (p_eval, cmd_evaluate)):
+    p_frontier = sub.add_parser(
+        "frontier",
+        parents=[common],
+        help="Sweep thresholds and chart cost vs quality on the held-out split (no API calls)",
+    )
+    for parser in (p_train, p_frontier):
+        parser.add_argument(
+            "--cost-weight",
+            type=float,
+            default=DEFAULT_COST_WEIGHT,
+            help="Pass rate worth giving up to save 100%% of always-top cost",
+        )
+    for parser, func in (
+        (p_train, cmd_train),
+        (p_eval, cmd_evaluate),
+        (p_frontier, cmd_frontier),
+    ):
         parser.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
         parser.add_argument("--dry-run", action="store_true", help="Use simulated labels")
         parser.set_defaults(func=func)

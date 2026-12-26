@@ -11,6 +11,7 @@ from rag_router.gateway import TieredGateway
 from rag_router.rag.chunker import chunk_documents
 from rag_router.rag.embedder import Embedder, build_embedder
 from rag_router.rag.features import extract_retrieval_features
+from rag_router.rag.prompts import RAG_SYSTEM_PROMPT, format_rag_prompt
 from rag_router.rag.vector_store import FAISSVectorStore
 from rag_router.routers.base import BaseRouter, FixedTierRouter
 from rag_router.schemas import (
@@ -18,14 +19,6 @@ from rag_router.schemas import (
     GenerationResult,
     ModelTier,
     RetrievalResult,
-    ScoredChunk,
-)
-
-RAG_SYSTEM_PROMPT = (
-    "You are an accurate technical assistant. Answer the user's question using ONLY "
-    "the retrieved context passages below. Cite source IDs in brackets like [doc_id] "
-    "when referencing facts. If the context does not contain enough information to answer, "
-    "state clearly what is missing rather than guessing."
 )
 
 
@@ -52,20 +45,6 @@ def load_corpus_jsonl(path: Path | str) -> list[Document]:
             if raw:
                 docs.append(Document.model_validate_json(raw))
     return docs
-
-
-def format_rag_prompt(query: str, chunks: list[ScoredChunk]) -> str:
-    if not chunks:
-        return f"Context:\n(No relevant documents retrieved.)\n\nQuestion:\n{query}"
-
-    blocks: list[str] = []
-    for item in chunks:
-        c = item.chunk
-        blocks.append(
-            f"[{c.doc_id} | {c.title} | score={item.score:.3f}]\n{c.text}"
-        )
-    joined_context = "\n\n---\n\n".join(blocks)
-    return f"Retrieved Context:\n\n{joined_context}\n\nQuestion:\n{query}"
 
 
 class RAGPipeline:

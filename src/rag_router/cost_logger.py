@@ -49,7 +49,8 @@ class CostSummary:
 
     @property
     def savings_vs_top_usd(self) -> float:
-        return max(0.0, self.always_top_cost_usd - self.actual_cost_usd)
+        """Negative when cascade retries cost more than calling the top tier once."""
+        return self.always_top_cost_usd - self.actual_cost_usd
 
     @property
     def savings_vs_top_pct(self) -> float:
@@ -77,6 +78,7 @@ class CostLogger:
         query: str = "",
         router_name: str = "manual",
         rag_latency_ms: float = 0.0,
+        cascade_step: int = 0,
         retrieval_features: RetrievalFeatures | None = None,
     ) -> CostRecord:
         record = CostRecord(
@@ -96,6 +98,7 @@ class CostLogger:
             total_latency_ms=generation.latency_ms + rag_latency_ms,
             dry_run=generation.dry_run,
             cost_source=generation.cost_source,
+            cascade_step=cascade_step,
             retrieval_features=retrieval_features,
         )
         return self.log_record(record)
@@ -130,10 +133,12 @@ class CostLogger:
             summary.total_tokens += rec.total_tokens
             summary.actual_cost_usd += rec.total_cost_usd
 
+            # A cascade retry is extra spend on a question whose baseline is already counted
+            baseline = rec.cascade_step == 0
             _, _, top_cost = top_pricing.compute_cost(rec.prompt_tokens, rec.completion_tokens)
             _, _, cheap_cost = cheap_pricing.compute_cost(rec.prompt_tokens, rec.completion_tokens)
-            summary.always_top_cost_usd += top_cost
-            summary.always_cheap_cost_usd += cheap_cost
+            summary.always_top_cost_usd += top_cost if baseline else 0.0
+            summary.always_cheap_cost_usd += cheap_cost if baseline else 0.0
 
             agg = summary.by_tier[rec.tier]
             agg.requests += 1

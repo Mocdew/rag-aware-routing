@@ -114,7 +114,44 @@ export default function MethodPage() {
         </div>
       </section>
 
-      {/* Section 3: Grading & Counterfactual Cost */}
+      {/* Section 3: Cascade */}
+      <section className="border-t border-line pt-10 space-y-4">
+        <h2 className="text-[22px] font-semibold text-ink">
+          The cascade: answer first, then check
+        </h2>
+        <p className="text-[15.5px] leading-relaxed text-muted">
+          A router picks a tier before any answer exists. The cascade starts with the cheap
+          tier, checks its answer, and tries the next tier up if confidence is below a
+          threshold. The top tier&apos;s answer is always kept.
+        </p>
+        <ul className="list-disc space-y-2.5 pl-5 text-[15px] leading-relaxed text-muted">
+          <li>
+            <strong className="text-ink">The check:</strong> fixed rules, with no extra LLM
+            call and no reference answer. They look for cut-off answers, abstentions,
+            citations, and whether numbers and wording appear in the retrieved text.
+          </li>
+          <li>
+            <strong className="text-ink">What it misses:</strong> it can catch claims the
+            text doesn&apos;t support. It can&apos;t catch wrong reasoning from text that
+            does.
+          </li>
+          <li>
+            <strong className="text-ink">The price:</strong> every attempt counts towards
+            cost and waiting time, so a question that reaches the top tier costs more than
+            asking the top tier directly.
+          </li>
+        </ul>
+        <h3 className="pt-2 text-[16px] font-semibold text-ink">
+          How thresholds are chosen
+        </h3>
+        <p className="text-[15.5px] leading-relaxed text-muted">
+          Thresholds for the cascade and for routers v2 and v3 are chosen on the training
+          questions only, then scored on the test questions. We also plot other thresholds
+          on the test questions to show the trade-off, but never pick one from that plot.
+        </p>
+      </section>
+
+      {/* Section 4: Grading & Counterfactual Cost */}
       <section className="border-t border-line pt-10 space-y-4">
         <h2 className="text-[22px] font-semibold text-ink">
           How answers are graded
