@@ -1,0 +1,33 @@
+# Secrets
+**/.env
+**/.env.*
+
+.git
+.claude
+.config
+.vercel
+**/.DS_Store
+**/.venv
+venv
+**/__pycache__
+**/*.py[cod]
+.pytest_cache
+.ruff_cache
+logs
+artifacts
+*.zip
+
+# Not needed in the image
+tests
+docs
+api
+data/index
+data/models/dry-run
+data/benchmark/runs
+data/benchmark/sources
+
+# Rebuilt inside the image
+**/node_modules
+web/.next
+web/out
+web/*.tsbuildinfo

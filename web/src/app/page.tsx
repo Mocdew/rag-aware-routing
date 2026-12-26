@@ -35,17 +35,17 @@ const ROADMAP = [
   {
     phase: "Week 2",
     detail:
-      "In progress — The HotpotQA + NexusCloud benchmark and three routers are built: rules (v1), query-only (v2) and RAG-aware (v3). Most questions still need oracle tier labels.",
+      "Shipped as a prototype — The HotpotQA + NexusCloud benchmark and three routers: rules (v1), query-only (v2) and RAG-aware (v3). Labeling stopped on purpose at 111 of 467 questions, so small gaps may be noise.",
   },
   {
     phase: "Week 3",
     detail:
-      "Code complete, results pending — An answer checker, cheap → mid → top cascade, and cost-quality threshold sweep. The chart needs the Week 2 labels.",
+      "Shipped as a prototype — An answer checker, cheap → mid → top cascade, and cost-quality chart. On this sample the tuned cascade sends every question to the cheap tier.",
   },
   {
     phase: "Week 4",
     detail:
-      "Production — Containerized FastAPI gateway deployment and full public JSONL transcript archive.",
+      "In progress — The gateway API can use every router and the cascade, and the benchmark write-up is in the repository. A Docker setup for the API and this site is written but not yet tested.",
   },
 ];
 
@@ -133,7 +133,7 @@ export default function HomePage() {
 
       {/* Roadmap section */}
       <section className="mt-12 border-t border-line pt-10">
-        <h2 className="text-[22px] font-semibold text-ink">What comes next</h2>
+        <h2 className="text-[22px] font-semibold text-ink">Project status</h2>
         <dl className="mt-6 max-w-3xl space-y-4 text-[15px]">
           {ROADMAP.map((row) => (
             <div

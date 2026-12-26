@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -9,8 +11,10 @@ from fastapi.testclient import TestClient
 
 from rag_router.api import create_app
 from rag_router.config import Settings
+from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
 from rag_router.routers import HeuristicRAGPreviewRouter, QueryOnlyRouter
 from rag_router.schemas import ModelTier, RetrievalFeatures
+from rag_router.strategies import StrategyRegistry
 
 
 def _make_test_client(tmp_path: Path) -> TestClient:
@@ -194,3 +198,153 @@ def test_cascade_rejects_invalid_threshold(tmp_path: Path, threshold: float) -> 
 @pytest.mark.parametrize("router", ["rag-heuristic", "query-only", "fixed"])
 def test_other_routers_have_no_cascade(tmp_path: Path, router: str) -> None:
     assert _query(_make_test_client(tmp_path), router=router)["cascade"] is None
+
+
+def _settings(tmp_path: Path, **overrides: object) -> Settings:
+    repo_root = Path(__file__).resolve().parents[1]
+    values: dict[str, object] = {
+        "groq_api_key": None,
+        "openrouter_api_key": None,
+        "embedding_backend": "tfidf",
+        "corpus_path": repo_root / "data" / "sample_corpus" / "corpus.jsonl",
+        "models_dir": repo_root / "data" / "models",
+        "vector_index_dir": tmp_path / "index",
+        "cost_log_path": tmp_path / "logs" / "cost_log.jsonl",
+    }
+    return Settings(**{**values, **overrides})
+
+
+@pytest.mark.parametrize(
+    ("router", "name"),
+    [
+        ("v1", "router-v1-rules"),
+        ("v2", "router-v2-query-ml"),
+        ("v3", "router-v3-rag-aware"),
+    ],
+)
+def test_benchmarked_routers_answer_queries(tmp_path: Path, router: str, name: str) -> None:
+    client = TestClient(create_app(settings=_settings(tmp_path)))
+    data = _query(client, router=router)
+
+    assert data["router_name"] == name
+    assert data["generation"]["tier"] == data["selected_tier"]
+    assert data["cascade"] is None
+    record = client.get("/api/logs").json()["records"][0]
+    assert record["router_name"] == name
+
+
+def test_only_v3_warns_about_an_unfamiliar_retrieval_setup(tmp_path: Path) -> None:
+    client = TestClient(create_app(settings=_settings(tmp_path)))
+
+    assert "tfidf with top_k=5" in _query(client, router="v3")["warnings"][0]
+    assert _query(client, router="v2")["warnings"] == []
+    assert StrategyRegistry(Path("unused"), "fastembed").warnings("v3", 8) == []
+
+
+def test_missing_models_only_disable_the_trained_routers(tmp_path: Path) -> None:
+    client = TestClient(create_app(settings=_settings(tmp_path, models_dir=tmp_path / "none")))
+
+    routers = {r["id"]: r for r in client.get("/api/routers").json()}
+    assert {name for name, r in routers.items() if not r["available"]} == {"v2", "v3"}
+
+    for router in ("v2", "v3"):
+        resp = client.post("/api/query", json={"query": "hi", "router": router, "dry_run": True})
+        assert resp.status_code == 503
+        assert "model file is missing" in resp.json()["detail"]
+        assert str(tmp_path) not in resp.json()["detail"]
+    assert _query(client, router="v1")["router_name"] == "router-v1-rules"
+
+
+def test_unreadable_model_is_reported(tmp_path: Path) -> None:
+    models = tmp_path / "models"
+    models.mkdir()
+    (models / "router_v2_query_ml.joblib").write_bytes(b"broken")
+    (models / "router_v2_query_ml.json").write_text("not json", encoding="utf-8")
+    client = TestClient(create_app(settings=_settings(tmp_path, models_dir=models)))
+
+    resp = client.post("/api/query", json={"query": "hi", "router": "v2", "dry_run": True})
+    assert resp.status_code == 503
+    assert "could not be read" in resp.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"query": "   "},
+        {"query": "x" * 4001},
+        {"query": "hi", "router": "v9"},
+        {"query": "hi", "routr": "v3"},
+        {"query": "hi", "top_k": 0},
+        {"query": "hi", "router": "fixed", "tier": "huge"},
+    ],
+)
+def test_query_rejects_invalid_input(tmp_path: Path, body: dict) -> None:
+    client = TestClient(create_app(settings=_settings(tmp_path)))
+    assert client.post("/api/query", json=body).status_code == 422
+
+
+class _ProviderError(Exception):
+    def __init__(self, status_code: int) -> None:
+        super().__init__("provider message with private details")
+        self.status_code = status_code
+
+
+@pytest.mark.parametrize("path", ["/api/query", "/api/compare"])
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (MissingAPIKeyError("GROQ_API_KEY is not set."), 400),
+        (DailyQuotaExceededError("groq/test"), 429),
+        (ModuleNotFoundError("No module named 'litellm'"), 503),
+        (_ProviderError(429), 429),
+        (_ProviderError(500), 502),
+    ],
+)
+def test_generation_failures_become_clear_errors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, error: Exception, status: int
+) -> None:
+    def fail(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(TieredGateway, "generate", fail)
+    client = TestClient(create_app(settings=_settings(tmp_path)))
+    resp = client.post(path, json={"query": "hi", "dry_run": False})
+    assert resp.status_code == status
+    assert "private details" not in resp.json()["detail"]
+
+
+def test_missing_litellm_defaults_to_dry_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("rag_router.api.importlib.util.find_spec", lambda name: None)
+    client = TestClient(create_app(settings=_settings(tmp_path, groq_api_key="test-key")))
+
+    assert client.get("/api/health").json()["live_capable"] is False
+    resp = client.post("/api/query", json={"query": "hi"})
+    assert resp.json()["generation"]["dry_run"] is True
+
+
+def test_unknown_api_path_is_json_even_with_a_site(tmp_path: Path) -> None:
+    site = tmp_path / "out"
+    site.mkdir()
+    (site / "404.html").write_text("<html>Custom 404</html>", encoding="utf-8")
+    client = TestClient(create_app(settings=_settings(tmp_path), static_dir=site))
+
+    resp = client.get("/api/nope")
+    assert resp.status_code == 404
+    assert resp.json()["detail"] == "Unknown API endpoint"
+
+
+def test_vercel_entrypoint_needs_neither_litellm_nor_labeling() -> None:
+    code = (
+        "import sys; sys.modules['litellm'] = None; sys.path.insert(0, 'api'); import index; "
+        "from fastapi.testclient import TestClient; c = TestClient(index.app); "
+        "r = c.post('/api/query', json={'query': 'What is the Pro rate limit?', "
+        "'router': 'v3', 'dry_run': True}); assert r.status_code == 200, r.text; "
+        "assert not any(m.startswith('rag_router.labeling') for m in sys.modules)"
+    )
+    root = Path(__file__).resolve().parents[1]
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=root, capture_output=True, text=True, check=False
+    )
+    assert done.returncode == 0, done.stderr

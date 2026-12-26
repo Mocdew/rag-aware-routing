@@ -1,0 +1,4 @@
+# https://docs.pxxl.app/reference/pxxl-toml
+# The Dockerfile controls the build. Runtime settings and secrets go in the Pxxl dashboard.
+version = 1
+port = 8000

@@ -2,15 +2,19 @@
 
 from __future__ import annotations
 
+import importlib.util
+import logging
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from rag_router.cascade import (
     DEFAULT_CASCADE_THRESHOLD,
@@ -20,11 +24,9 @@ from rag_router.cascade import (
 )
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
-from rag_router.gateway import MissingAPIKeyError, TieredGateway
+from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
 from rag_router.rag.pipeline import RAG_SYSTEM_PROMPT, RAGPipeline, format_rag_prompt
 from rag_router.routers import (
-    BaseRouter,
-    FixedTierRouter,
     HeuristicRAGPreviewRouter,
     QueryOnlyRouter,
     RoutingDecision,
@@ -35,10 +37,28 @@ from rag_router.schemas import (
     ModelTier,
     RetrievalResult,
 )
+from rag_router.strategies import (
+    StrategyId,
+    StrategyInfo,
+    StrategyRegistry,
+    StrategyUnavailableError,
+)
+
+logger = logging.getLogger(__name__)
+
+QueryText = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+]
 
 
-class RetrieveRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=4000)
+class ApiRequest(BaseModel):
+    # A misspelled field would otherwise be ignored and quietly use the default router
+    model_config = ConfigDict(extra="forbid")
+
+    query: QueryText
+
+
+class RetrieveRequest(ApiRequest):
     top_k: int = Field(default=5, ge=1, le=15)
 
 
@@ -47,9 +67,8 @@ class RetrieveResponse(BaseModel):
     decisions: dict[str, RoutingDecision]
 
 
-class QueryRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=4000)
-    router: Literal["rag-heuristic", "query-only", "fixed", "cascade"] = "rag-heuristic"
+class QueryRequest(ApiRequest):
+    router: StrategyId = "rag-heuristic"
     tier: ModelTier = ModelTier.CHEAP
     cascade_threshold: float = Field(default=DEFAULT_CASCADE_THRESHOLD, ge=0.0, le=1.0)
     top_k: int = Field(default=5, ge=1, le=15)
@@ -82,10 +101,10 @@ class QueryResponse(BaseModel):
     generation: GenerationResult
     counterfactual: CounterfactualCost
     cascade: CascadeTrace | None = None
+    warnings: list[str] = []
 
 
-class CompareRequest(BaseModel):
-    query: str = Field(min_length=1, max_length=4000)
+class CompareRequest(ApiRequest):
     top_k: int = Field(default=5, ge=1, le=15)
     dry_run: bool | None = None
 
@@ -99,6 +118,9 @@ class CompareResponse(BaseModel):
 
 
 def _can_run_live(settings: Settings, tier: ModelTier | None = None) -> bool:
+    # Slim deployments such as the Vercel function leave LiteLLM out
+    if importlib.util.find_spec("litellm") is None:
+        return False
     tiers = [settings.tier_spec(tier)] if tier is not None else list(settings.all_tiers().values())
     for spec in tiers:
         if spec.model.startswith("groq/") and not settings.has_valid_groq_key():
@@ -106,6 +128,30 @@ def _can_run_live(settings: Settings, tier: ModelTier | None = None) -> bool:
         if spec.model.startswith("openrouter/") and not settings.has_valid_openrouter_key():
             return False
     return True
+
+
+@contextmanager
+def _generation_errors() -> Iterator[None]:
+    """Turn generation failures into clear HTTP errors without exposing provider messages."""
+    try:
+        yield
+    except MissingAPIKeyError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except DailyQuotaExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except ModuleNotFoundError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Live calls are not installed on this server. Send dry_run: true instead.",
+        ) from exc
+    except Exception as exc:
+        logger.exception("Generation failed")
+        if getattr(exc, "status_code", None) == 429:
+            detail = "The model provider's rate limit was reached. Try again in a minute."
+            raise HTTPException(status_code=429, detail=detail) from exc
+        raise HTTPException(
+            status_code=502, detail=f"The model call failed ({type(exc).__name__})."
+        ) from exc
 
 
 def _compute_counterfactual(
@@ -172,6 +218,7 @@ def create_app(
 ) -> FastAPI:
     cfg = settings or Settings()
     rag_pipeline = pipeline or RAGPipeline(settings=cfg)
+    strategies = StrategyRegistry(cfg.models_dir, cfg.embedding_backend)
 
     api = FastAPI(
         title="RAG-Aware LLM Routing API",
@@ -242,6 +289,10 @@ def create_app(
             for tier, spec in cfg.all_tiers().items()
         ]
 
+    @api.get("/api/routers", response_model=list[StrategyInfo])
+    def get_routers() -> list[StrategyInfo]:
+        return strategies.describe()
+
     @api.post("/api/retrieve", response_model=RetrieveResponse)
     def post_retrieve(req: RetrieveRequest) -> RetrieveResponse:
         _ensure_ready()
@@ -258,6 +309,11 @@ def create_app(
 
     @api.post("/api/query", response_model=QueryResponse)
     def post_query(req: QueryRequest) -> QueryResponse:
+        try:
+            active_router = strategies.get(req.router, req.tier)
+        except StrategyUnavailableError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
 
@@ -267,16 +323,6 @@ def create_app(
             rag_router.name: rag_router.route(req.query, retrieval.features),
             qo_router.name: qo_router.route(req.query, retrieval.features),
         }
-
-        active_router: BaseRouter | None
-        if req.router == "cascade":
-            active_router = None
-        elif req.router == "rag-heuristic":
-            active_router = rag_router
-        elif req.router == "query-only":
-            active_router = qo_router
-        else:
-            active_router = FixedTierRouter(req.tier)
 
         # A cascade picks its tier after generation and may need all three
         chosen = active_router.route(req.query, retrieval.features) if active_router else None
@@ -293,7 +339,7 @@ def create_app(
         )
 
         cascade: CascadeTrace | None = None
-        try:
+        with _generation_errors():
             if active_router is None or chosen is None:
                 result = run_cascade(
                     gateway, req.query, retrieval, threshold=req.cascade_threshold
@@ -320,8 +366,6 @@ def create_app(
                     rag_latency_ms=retrieval.latency_ms,
                     retrieval_features=retrieval.features,
                 )
-        except MissingAPIKeyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         return QueryResponse(
             query=req.query,
@@ -335,6 +379,7 @@ def create_app(
                 cfg, generation, cascade.total_cost_usd if cascade else None
             ),
             cascade=cascade,
+            warnings=strategies.warnings(req.router, req.top_k),
         )
 
     @api.post("/api/compare", response_model=CompareResponse)
@@ -361,7 +406,7 @@ def create_app(
         rag_prompt = format_rag_prompt(req.query, retrieval.chunks)
 
         generations: dict[ModelTier, GenerationResult] = {}
-        try:
+        with _generation_errors():
             for tier in ModelTier:
                 generations[tier] = gateway.generate(
                     rag_prompt,
@@ -372,8 +417,6 @@ def create_app(
                     rag_latency_ms=retrieval.latency_ms,
                     retrieval_features=retrieval.features,
                 )
-        except MissingAPIKeyError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
         top_cost = generations[ModelTier.TOP].total_cost_usd
         picked_cost = generations[rag_decision.tier].total_cost_usd
@@ -441,6 +484,8 @@ def create_app(
         @api.get("/{full_path:path}", include_in_schema=False)
         def serve_frontend(full_path: str) -> FileResponse:
             rel = full_path.strip("/")
+            if rel == "api" or rel.startswith("api/"):
+                raise HTTPException(status_code=404, detail="Unknown API endpoint")
             candidates: list[Path] = []
             if not rel:
                 candidates.append(static_root / "index.html")
