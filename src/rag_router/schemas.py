@@ -175,4 +175,5 @@ class CostRecord(BaseModel):
     total_latency_ms: float = 0.0
     dry_run: bool = False
     cost_source: str = "tier_table"
+    cascade_step: int = 0  # Above 0 when this call retried an answer from a cheaper tier
     retrieval_features: RetrievalFeatures | None = None

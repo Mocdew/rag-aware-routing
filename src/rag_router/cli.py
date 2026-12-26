@@ -13,6 +13,7 @@ from rich.panel import Panel
 from rich.table import Table
 
 from rag_router import cli_benchmark
+from rag_router.cascade import DEFAULT_CASCADE_THRESHOLD, CascadeResult, run_cascade
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
 from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
@@ -27,7 +28,7 @@ from rag_router.routers import (
     RuleBasedRouter,
 )
 from rag_router.routers.artifacts import DEFAULT_MODELS_DIR
-from rag_router.schemas import ModelTier, RetrievalFeatures
+from rag_router.schemas import GenerationResult, ModelTier, RetrievalFeatures, RetrievalResult
 
 console = Console()
 
@@ -200,10 +201,72 @@ def _build_router(args: argparse.Namespace, settings: Settings) -> BaseRouter:
     return FixedTierRouter(ModelTier(args.tier))
 
 
+def _threshold(value: str) -> float:
+    number = float(value)
+    if not 0.0 <= number <= 1.0:
+        raise argparse.ArgumentTypeError("must be between 0 and 1")
+    return number
+
+
+def _render_retrieval(retrieval: RetrievalResult) -> None:
+    chunks_table = Table(title=f"Top-{len(retrieval.chunks)} Retrieved Chunks")
+    chunks_table.add_column("#", justify="right", style="dim")
+    chunks_table.add_column("Chunk ID", style="cyan")
+    chunks_table.add_column("Title", style="white")
+    chunks_table.add_column("Cosine Sim", justify="right", style="green")
+    for sc in retrieval.chunks:
+        chunks_table.add_row(
+            str(sc.rank),
+            sc.chunk.chunk_id,
+            sc.chunk.title,
+            f"{sc.score:.4f}",
+        )
+    console.print(chunks_table)
+    _render_retrieval_features(retrieval.features)
+
+
+def _render_answer(gen: GenerationResult) -> None:
+    console.print(Panel(gen.text, title="Answer", subtitle="DRY-RUN" if gen.dry_run else "LIVE"))
+
+
+def _render_cascade(result: CascadeResult, retrieval: RetrievalResult) -> None:
+    table = Table(title=f"Cascade Attempts (threshold {result.threshold:.2f})")
+    table.add_column("Tier", style="bold cyan")
+    table.add_column("Model", style="dim")
+    table.add_column("Confidence", justify="right")
+    table.add_column("Reason", style="white")
+    table.add_column("Ref Cost (USD)", justify="right", style="green")
+    table.add_column("LLM Latency", justify="right")
+    table.add_column("Outcome")
+    for step in result.steps:
+        table.add_row(
+            step.tier.value.upper(),
+            step.generation.model,
+            f"{step.check.confidence:.2f}",
+            step.check.reason,
+            f"${step.generation.total_cost_usd:.6f}",
+            f"{step.generation.latency_ms:.1f} ms",
+            "[yellow]escalated[/yellow]" if step.escalated else "[bold green]kept[/bold green]",
+        )
+    console.print(table)
+    if result.interrupted_by:
+        console.print(
+            f"[yellow]The next tier failed ({result.interrupted_by}), so a low-confidence answer "
+            "was kept.[/yellow]"
+        )
+    console.print(
+        f"Answered by [bold cyan]{result.final.tier.value.upper()}[/bold cyan] after "
+        f"{len(result.steps)} attempt(s) | "
+        f"Total Ref Cost: [bold green]${result.total_cost_usd:.6f}[/bold green] | "
+        f"Latency: RAG={retrieval.latency_ms:.1f}ms, LLM total={result.total_latency_ms:.1f}ms"
+    )
+
+
 def cmd_query(args: argparse.Namespace) -> int:
     settings = _build_settings(args.backend)
+    use_cascade = args.router == "cascade"
     try:
-        router = _build_router(args, settings)
+        router = None if use_cascade else _build_router(args, settings)
     except (FileNotFoundError, RuntimeError) as exc:
         console.print(f"[bold red]Error:[/bold red] {exc}")
         return 1
@@ -216,25 +279,19 @@ def cmd_query(args: argparse.Namespace) -> int:
         pipeline.ingest(persist=True)
 
     try:
+        if use_cascade:
+            retrieval = pipeline.retrieve(args.question, top_k=args.top_k)
+            result = run_cascade(gateway, args.question, retrieval, threshold=args.threshold)
+            _render_retrieval(retrieval)
+            _render_answer(result.final.generation)
+            _render_cascade(result, retrieval)
+            return 0
         resp = pipeline.answer(args.question, router=router, top_k=args.top_k)
     except (MissingAPIKeyError, DailyQuotaExceededError) as exc:
         console.print(f"[bold red]Error:[/bold red] {exc}")
         return 1
 
-    chunks_table = Table(title=f"Top-{len(resp.retrieval.chunks)} Retrieved Chunks")
-    chunks_table.add_column("#", justify="right", style="dim")
-    chunks_table.add_column("Chunk ID", style="cyan")
-    chunks_table.add_column("Title", style="white")
-    chunks_table.add_column("Cosine Sim", justify="right", style="green")
-    for sc in resp.retrieval.chunks:
-        chunks_table.add_row(
-            str(sc.rank),
-            sc.chunk.chunk_id,
-            sc.chunk.title,
-            f"{sc.score:.4f}",
-        )
-    console.print(chunks_table)
-    _render_retrieval_features(resp.retrieval.features)
+    _render_retrieval(resp.retrieval)
 
     gen = resp.generation
     meta_line = (
@@ -245,7 +302,7 @@ def cmd_query(args: argparse.Namespace) -> int:
         f"Ref Cost: [bold green]${gen.total_cost_usd:.6f}[/bold green] ({gen.cost_source}) | "
         f"Latency: RAG={resp.retrieval.latency_ms:.1f}ms, LLM={gen.latency_ms:.1f}ms"
     )
-    console.print(Panel(gen.text, title="Answer", subtitle="DRY-RUN" if gen.dry_run else "LIVE"))
+    _render_answer(gen)
     console.print(Panel(meta_line, title="Routing & Cost Telemetry"))
     return 0
 
@@ -318,11 +375,14 @@ def cmd_stats(args: argparse.Namespace) -> int:
             f"{agg.avg_latency_ms:.1f} ms",
         )
     console.print(table)
+    saved = summary.savings_vs_top_usd
+    label, color = ("Saved vs TOP", "cyan") if saved >= 0 else ("Overspent vs TOP", "red")
     console.print(
         f"Total Requests: [bold]{summary.total_requests}[/bold] | "
         f"Actual Ref Spend: [bold green]${summary.actual_cost_usd:.6f}[/bold green] | "
         f"Counterfactual Always-TOP: [bold yellow]${summary.always_top_cost_usd:.6f}[/bold yellow] | "
-        f"Saved vs TOP: [bold cyan]${summary.savings_vs_top_usd:.6f} ({summary.savings_vs_top_pct:.1f}%)[/bold cyan]"
+        f"{label}: [bold {color}]${abs(saved):.6f} "
+        f"({abs(summary.savings_vs_top_pct):.1f}%)[/bold {color}]"
     )
     return 0
 
@@ -363,9 +423,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_query.add_argument(
         "--router",
-        choices=["fixed", "query-only", "heuristic", "v1", "v2", "v3"],
+        choices=["fixed", "query-only", "heuristic", "v1", "v2", "v3", "cascade"],
         default="fixed",
-        help="fixed (--tier), query-only, heuristic, v1 (rules), v2 (query ML) or v3 (RAG-aware ML)",
+        help="fixed (--tier), query-only, heuristic, v1 (rules), v2 (query ML), v3 (RAG-aware ML) "
+        "or cascade (start cheap, escalate on low confidence)",
+    )
+    p_query.add_argument(
+        "--threshold",
+        type=_threshold,
+        default=DEFAULT_CASCADE_THRESHOLD,
+        help="Confidence in [0, 1] that stops the cascade; only used with --router cascade "
+        f"(default: {DEFAULT_CASCADE_THRESHOLD})",
     )
     p_query.add_argument(
         "--models-dir", default=str(DEFAULT_MODELS_DIR), help="Trained v2/v3 models"

@@ -35,12 +35,12 @@ const ROADMAP = [
   {
     phase: "Week 2",
     detail:
-      "In progress — HotpotQA + NexusCloud benchmark, oracle tier labels via LLM judge, and three routers: rules (v1), query-only (v2) and RAG-aware (v3).",
+      "In progress — The HotpotQA + NexusCloud benchmark and three routers are built: rules (v1), query-only (v2) and RAG-aware (v3). Most questions still need oracle tier labels.",
   },
   {
     phase: "Week 3",
     detail:
-      "Next — Post-generation citation faithfulness checker for cheap → mid → top cascade escalation and Pareto cost-quality threshold sweeps.",
+      "Code complete, results pending — An answer checker, cheap → mid → top cascade, and cost-quality threshold sweep. The chart needs the Week 2 labels.",
   },
   {
     phase: "Week 4",

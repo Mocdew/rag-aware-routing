@@ -13,8 +13,16 @@ flowchart LR
     RT -->|Easy / High-Confidence Single-Doc| C["CHEAP Tier\nGroq GPT-OSS-20B"]
     RT -->|Moderate Lookup| M["MID Tier\nGroq Qwen3.8-27B"]
     RT -->|Low Sim / Multi-Doc Synthesis| T["TOP Tier\nGroq GPT-OSS-120B"]
+    Q -->|"--router cascade"| CC["CHEAP answer"]
+    R --> CC
+    CC --> K{"Answer check\n(no LLM call)"}
+    K -->|"Below threshold: next tier up"| CC2["MID, then TOP"]
+    CC2 --> K
+    K -->|Confident, or TOP reached| L
     C & M & T --> L["JSONL Cost & Latency Logger\n(logs/cost_log.jsonl)"]
 ```
+
+The routers pick one tier before generation. The cascade picks after it: it answers with `CHEAP`, checks the answer against the retrieved text, and moves up a tier while confidence is below the threshold.
 
 ## Model Tiers (via LiteLLM + Groq Free Tier)
 
@@ -77,7 +85,15 @@ uv run rag-router query "What is the Pro plan rate limit?" --router v3
 ```
 Add `--dry-run` to `label`, `train` and `evaluate` to run the whole flow offline with simulated answers. Simulated outputs are stored separately and marked as such.
 
-### 5. Launch the Benchmark UI & Live Gateway Playground
+### 5. Cascade and cost-quality frontier (Week 3)
+```bash
+uv run rag-router query "What is the Pro plan rate limit?" --router cascade --threshold 0.7
+uv run rag-router frontier --dry-run          # offline, simulated answers
+uv run rag-router frontier --cost-weight 0.3  # replay cached answers (0 API calls)
+```
+The real `frontier` run needs labeled queries and trained routers from step 4. It writes `frontier.json`, `frontier.md` and `frontier.svg` to `data/benchmark/results/`. Dry runs write `frontier-dry-run.*`, which git ignores.
+
+### 6. Launch the Benchmark UI & Live Gateway Playground
 ```bash
 # Terminal 1 — Start the local FastAPI gateway (http://127.0.0.1:8000)
 uv run rag-router serve
@@ -87,9 +103,9 @@ cd web
 npm install
 npm run dev
 ```
-Benchmark results on the site come only from `data/benchmark/results/report.json`, written by `rag-router evaluate` (Week 2). Until that file exists the site says there are no results; simulated reports are rejected.
+Benchmark results on the site come only from `data/benchmark/results/report.json`, written by `rag-router evaluate`, and from `frontier.json` and `frontier.svg` in the same folder, written by `rag-router frontier`. Until those files exist the site says there are no results; simulated reports are rejected.
 
-### 6. Run tests & linter
+### 7. Run tests & linter
 ```bash
 uv run pytest
 uv run ruff check .
@@ -120,18 +136,40 @@ uv run ruff check .
 `v2` and `v3` pick the cheapest tier whose estimated probability of being sufficient reaches a threshold tuned on the training split. `evaluate` writes `data/benchmark/results/report.md` with confidence intervals, per-source results, the feature ablation and permutation importance.
 
 ### Known limits
-- **No full results exist yet.** Early pilots suggest `CHEAP` handles most questions and that `TOP` may not beat `MID`; both samples were small.
+- **No full results exist yet.** Only 9 of the 387 queries are labeled. Early pilots suggest `CHEAP` handles most questions and that `TOP` may not beat `MID`; both samples were small.
 - The judge is the `TOP` model, so it also grades its own answers. Answers are anonymized and shuffled, but spot-check `judgments.jsonl` before citing results.
 - The test split has 116 queries, so small differences between routers may not be statistically clear. The report says when v3 vs v2 is inconclusive.
 - Costs use the reference prices above and exclude judging.
 - `v3` learns from retrieval scores on the benchmark index. Retrain it before relying on it with a different corpus or embedding backend.
+
+## Cascade and Frontier (Week 3)
+
+The code is complete. The real chart waits on labeling, so there are no results to report yet.
+
+**Cascade.** `CHEAP` answers first. A checker gives the answer a confidence from 0 to 1, and the next tier is tried while that is below the threshold. The `TOP` answer is always kept. The checker is deterministic and makes no LLM call. It looks at:
+- whether the answer was cut off or abstained
+- its citations
+- whether its numbers and wording are supported by the retrieved text
+
+**Frontier.** `rag-router frontier` replays cached answers through five strategies: fixed tiers, `v1`, `v2`, `v3` and the cascade. The Pareto frontier compares only fixed strategies and thresholds chosen on the training split: a point is on it when no other is at least as good and as cheap, and better on one of the two.
+
+**Thresholds.** The cascade threshold is tuned on the training split, and `v2` and `v3` keep the thresholds they were trained with. The sweep curves on the test split only describe the trade-off; no threshold is chosen from them.
+
+### Known limits
+- **The checker is barely tested so far.** On 50 cached training answers it spotted cut-off answers, but told good complete answers from bad ones no better than chance (AUC 0.52, 41 answers). Recheck it once labeling is done.
+- The checker catches unsupported claims, not wrong reasoning from supported text.
+- An abstention can be right or wrong, and the checker can't tell for certain without a reference answer.
+- Cascade cost is the sum of all attempts, so it can exceed always using `TOP`. Savings can be negative.
+- Latency adds up too: an escalated query waits for every attempt in turn.
+
+## Dataset license
 
 HotpotQA (Yang et al., 2018) is licensed under CC BY-SA 4.0; the subset in `data/benchmark/` remains under that license.
 
 ## 4-Week Roadmap
 - [x] **Week 1 — Foundation:** Repo structure, FAISS RAG pipeline, retrieval-quality feature extraction, 3-tier LiteLLM/Groq gateway, JSONL cost logger, CLI, and unit tests.
 - [ ] **Week 2 — Dataset & Learned Routers:** 300–500 query benchmark (easy / single-doc / multi-hop HotpotQA + synthetic corpus queries), oracle tier labeling via LLM judge, Router v1 (rules), Router v2 (TF-IDF/embeddings + Logistic Regression), Router v3 (RAG-aware classifier).
-- [ ] **Week 3 — 3-Tier Cascade & Cost-Quality Frontier:** Confidence/faithfulness checker for `cheap -> mid -> top` escalation, threshold sweep across 5 strategies, and Pareto cost-vs-quality frontier chart.
+- [ ] **Week 3 — 3-Tier Cascade & Cost-Quality Frontier (code complete, results pending labeling):** Confidence/faithfulness checker for `cheap -> mid -> top` escalation, threshold sweep across 5 strategies, and Pareto cost-vs-quality frontier chart.
 - [ ] **Week 4 — Ship:** FastAPI gateway endpoint, Dockerfile, deployment, and benchmark write-up.
 
 ## License

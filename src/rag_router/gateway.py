@@ -63,6 +63,7 @@ class TieredGateway:
         query_for_log: str = "",
         router_name: str = "manual",
         rag_latency_ms: float = 0.0,
+        cascade_step: int = 0,
         retrieval_features: RetrievalFeatures | None = None,
     ) -> GenerationResult:
         """Send `prompt` to the specified `tier` and automatically log tokens, price, and latency."""
@@ -90,6 +91,7 @@ class TieredGateway:
                 query=query_for_log or prompt[:200],
                 router_name=router_name,
                 rag_latency_ms=rag_latency_ms,
+                cascade_step=cascade_step,
                 retrieval_features=retrieval_features,
             )
         return result

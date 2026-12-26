@@ -12,6 +12,12 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
+from rag_router.cascade import (
+    DEFAULT_CASCADE_THRESHOLD,
+    CascadeResult,
+    CascadeStep,
+    run_cascade,
+)
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
 from rag_router.gateway import MissingAPIKeyError, TieredGateway
@@ -43,8 +49,9 @@ class RetrieveResponse(BaseModel):
 
 class QueryRequest(BaseModel):
     query: str = Field(min_length=1, max_length=4000)
-    router: Literal["rag-heuristic", "query-only", "fixed"] = "rag-heuristic"
+    router: Literal["rag-heuristic", "query-only", "fixed", "cascade"] = "rag-heuristic"
     tier: ModelTier = ModelTier.CHEAP
+    cascade_threshold: float = Field(default=DEFAULT_CASCADE_THRESHOLD, ge=0.0, le=1.0)
     top_k: int = Field(default=5, ge=1, le=15)
     dry_run: bool | None = None
 
@@ -57,6 +64,14 @@ class CounterfactualCost(BaseModel):
     savings_vs_top_pct: float
 
 
+class CascadeTrace(BaseModel):
+    threshold: float
+    total_cost_usd: float
+    total_latency_ms: float
+    steps: list[CascadeStep]
+    interrupted_by: str | None = None
+
+
 class QueryResponse(BaseModel):
     query: str
     router_name: str
@@ -66,6 +81,7 @@ class QueryResponse(BaseModel):
     retrieval: RetrievalResult
     generation: GenerationResult
     counterfactual: CounterfactualCost
+    cascade: CascadeTrace | None = None
 
 
 class CompareRequest(BaseModel):
@@ -94,18 +110,23 @@ def _can_run_live(settings: Settings, tier: ModelTier | None = None) -> bool:
 
 def _compute_counterfactual(
     settings: Settings,
-    tier: ModelTier,
-    actual_cost_usd: float,
-    prompt_tokens: int,
-    completion_tokens: int,
+    generation: GenerationResult,
+    cascade_cost_usd: float | None = None,
 ) -> CounterfactualCost:
+    """Price the returned answer at other tiers; a cascade can cost more than always-top."""
+    tokens = (generation.prompt_tokens, generation.completion_tokens)
     top_pricing = settings.tier_spec(ModelTier.TOP).pricing
     cheap_pricing = settings.tier_spec(ModelTier.CHEAP).pricing
-    _, _, top_cost = top_pricing.compute_cost(prompt_tokens, completion_tokens)
-    _, _, cheap_cost = cheap_pricing.compute_cost(prompt_tokens, completion_tokens)
-    if tier == ModelTier.TOP:
-        top_cost = actual_cost_usd
-    saved = max(0.0, top_cost - actual_cost_usd)
+    _, _, top_cost = top_pricing.compute_cost(*tokens)
+    _, _, cheap_cost = cheap_pricing.compute_cost(*tokens)
+    if generation.tier == ModelTier.TOP:
+        top_cost = generation.total_cost_usd
+    if cascade_cost_usd is None:
+        actual_cost_usd = generation.total_cost_usd
+        saved = max(0.0, top_cost - actual_cost_usd)
+    else:
+        actual_cost_usd = cascade_cost_usd
+        saved = top_cost - actual_cost_usd
     pct = (saved / top_cost * 100.0) if top_cost > 0 else 0.0
     return CounterfactualCost(
         actual_cost_usd=actual_cost_usd,
@@ -113,6 +134,34 @@ def _compute_counterfactual(
         always_cheap_cost_usd=cheap_cost,
         savings_vs_top_usd=saved,
         savings_vs_top_pct=pct,
+    )
+
+
+def _cascade_reason(result: CascadeResult) -> str:
+    final = result.final
+    label = "simulated confidence" if final.generation.dry_run else "confidence"
+    limit = f"{result.threshold:.4g}"
+    missed = " and ".join(
+        f"{s.tier.value} ({s.check.confidence:.4g})" for s in result.steps if s.escalated
+    )
+    if result.interrupted_by:
+        return (
+            f"The {final.tier.value} answer was kept below the {limit} threshold because the "
+            f"next tier failed ({result.interrupted_by})."
+        )
+    if not missed:
+        return (
+            f"The {final.tier.value} answer was kept because its {label} of "
+            f"{final.check.confidence:.4g} met the {limit} threshold."
+        )
+    if final.tier == ModelTier.TOP:
+        return (
+            f"The {label} of {missed} was below the {limit} threshold, "
+            "so the top tier gave the final answer."
+        )
+    return (
+        f"The {label} of {missed} was below the {limit} threshold, so the question went to "
+        f"{final.tier.value}, which met it with {final.check.confidence:.4g}."
     )
 
 
@@ -219,19 +268,22 @@ def create_app(
             qo_router.name: qo_router.route(req.query, retrieval.features),
         }
 
-        active_router: BaseRouter
-        if req.router == "rag-heuristic":
+        active_router: BaseRouter | None
+        if req.router == "cascade":
+            active_router = None
+        elif req.router == "rag-heuristic":
             active_router = rag_router
         elif req.router == "query-only":
             active_router = qo_router
         else:
             active_router = FixedTierRouter(req.tier)
 
-        chosen = active_router.route(req.query, retrieval.features)
+        # A cascade picks its tier after generation and may need all three
+        chosen = active_router.route(req.query, retrieval.features) if active_router else None
         use_dry_run = (
             req.dry_run
             if req.dry_run is not None
-            else (not _can_run_live(cfg, chosen.tier))
+            else (not _can_run_live(cfg, chosen.tier if chosen else None))
         )
 
         gateway = TieredGateway(
@@ -239,38 +291,50 @@ def create_app(
             cost_logger=CostLogger(cfg.cost_log_path),
             dry_run=use_dry_run,
         )
-        rag_prompt = format_rag_prompt(req.query, retrieval.chunks)
 
+        cascade: CascadeTrace | None = None
         try:
-            generation = gateway.generate(
-                rag_prompt,
-                tier=chosen.tier,
-                system_prompt=RAG_SYSTEM_PROMPT,
-                query_for_log=req.query,
-                router_name=active_router.name,
-                rag_latency_ms=retrieval.latency_ms,
-                retrieval_features=retrieval.features,
-            )
+            if active_router is None or chosen is None:
+                result = run_cascade(
+                    gateway, req.query, retrieval, threshold=req.cascade_threshold
+                )
+                generation = result.final.generation
+                router_name = req.router
+                reason = _cascade_reason(result)
+                cascade = CascadeTrace(
+                    threshold=result.threshold,
+                    total_cost_usd=result.total_cost_usd,
+                    total_latency_ms=result.total_latency_ms,
+                    steps=result.steps,
+                    interrupted_by=result.interrupted_by,
+                )
+            else:
+                router_name = active_router.name
+                reason = chosen.reason
+                generation = gateway.generate(
+                    format_rag_prompt(req.query, retrieval.chunks),
+                    tier=chosen.tier,
+                    system_prompt=RAG_SYSTEM_PROMPT,
+                    query_for_log=req.query,
+                    router_name=router_name,
+                    rag_latency_ms=retrieval.latency_ms,
+                    retrieval_features=retrieval.features,
+                )
         except MissingAPIKeyError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        counterfactual = _compute_counterfactual(
-            cfg,
-            chosen.tier,
-            generation.total_cost_usd,
-            generation.prompt_tokens,
-            generation.completion_tokens,
-        )
-
         return QueryResponse(
             query=req.query,
-            router_name=active_router.name,
-            selected_tier=chosen.tier,
-            routing_reason=chosen.reason,
+            router_name=router_name,
+            selected_tier=generation.tier,
+            routing_reason=reason,
             decisions=decisions,
             retrieval=retrieval,
             generation=generation,
-            counterfactual=counterfactual,
+            counterfactual=_compute_counterfactual(
+                cfg, generation, cascade.total_cost_usd if cascade else None
+            ),
+            cascade=cascade,
         )
 
     @api.post("/api/compare", response_model=CompareResponse)

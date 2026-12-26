@@ -1,6 +1,10 @@
+import { FrontierChart } from "@/components/FrontierChart";
+import { FrontierPending } from "@/components/FrontierPending";
+import { FrontierTable } from "@/components/FrontierTable";
 import { ModelIcon } from "@/components/ModelIcon";
 import { PolicyTable } from "@/components/PolicyTable";
 import { ResultsPending } from "@/components/ResultsPending";
+import { loadFrontier } from "@/data/frontier";
 import { loadReport } from "@/data/report";
 import { TIER_CATALOG } from "@/data/tiers";
 
@@ -14,6 +18,7 @@ const signed = (value: number) => `${value >= 0 ? "+" : ""}${value.toFixed(1)}`;
 export default function NumbersPage() {
   const report = loadReport();
   const diff = report?.v3_vs_v2;
+  const frontier = loadFrontier();
 
   return (
     <div className="pt-10 sm:pt-14">
@@ -64,6 +69,34 @@ export default function NumbersPage() {
           </>
         ) : (
           <ResultsPending />
+        )}
+      </section>
+
+      <section className="mt-12">
+        <h2 className="text-[22px] font-semibold text-ink">Cost against quality</h2>
+        {frontier ? (
+          <>
+            <p className="mt-3 max-w-3xl text-[15px] leading-relaxed text-muted">
+              Each point is one strategy at one threshold, on{" "}
+              {frontier.report.test_queries_labeled} of{" "}
+              {frontier.report.test_queries_total} test questions. The large
+              markers are fixed strategies and thresholds chosen on the training questions.
+              One is on the frontier when no other large marker is at least as good and as
+              cheap, and better on one of the two.
+            </p>
+            <FrontierChart svg={frontier.svg} />
+            <FrontierTable
+              caption="Fixed strategies, and thresholds chosen on the training questions"
+              points={frontier.report.points}
+            />
+            <p className="mt-5 max-w-3xl text-[15px] leading-relaxed text-muted">
+              The cascade pays for every attempt, so it can cost more than always using the
+              top tier. Its saving is then negative. The curves show what other thresholds
+              would have done on the test questions. They were not used to choose one.
+            </p>
+          </>
+        ) : (
+          <FrontierPending />
         )}
       </section>
 

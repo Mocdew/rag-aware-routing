@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from rag_router.api import create_app
@@ -132,3 +133,64 @@ def test_fastapi_serves_exported_nextjs_clean_urls(tmp_path: Path) -> None:
     missing = client.get("/does-not-exist")
     assert missing.status_code == 404
     assert "Custom 404" in missing.text
+
+
+def _query(client: TestClient, **body: object) -> dict:
+    resp = client.post(
+        "/api/query",
+        json={
+            "query": "What is the Pro plan rate limit and burst cap?",
+            "dry_run": True,
+            **body,
+        },
+    )
+    assert resp.status_code == 200
+    return resp.json()
+
+
+def test_cascade_reaching_top_costs_more_than_always_top(tmp_path: Path) -> None:
+    data = _query(_make_test_client(tmp_path), router="cascade", cascade_threshold=1.0)
+
+    steps = data["cascade"]["steps"]
+    assert [s["tier"] for s in steps] == ["cheap", "mid", "top"]
+    assert [s["escalated"] for s in steps] == [True, True, False]
+    total = sum(s["generation"]["total_cost_usd"] for s in steps)
+    assert data["cascade"]["total_cost_usd"] == pytest.approx(total)
+    assert data["cascade"]["total_latency_ms"] == pytest.approx(
+        sum(s["generation"]["latency_ms"] for s in steps)
+    )
+
+    assert data["router_name"] == "cascade"
+    assert data["selected_tier"] == "top"
+    assert data["generation"] == steps[-1]["generation"]
+    assert "below the 1 threshold" in data["routing_reason"]
+
+    top_cost = steps[-1]["generation"]["total_cost_usd"]
+    counterfactual = data["counterfactual"]
+    assert counterfactual["actual_cost_usd"] == pytest.approx(total)
+    assert counterfactual["always_top_cost_usd"] == pytest.approx(top_cost)
+    assert counterfactual["savings_vs_top_usd"] == pytest.approx(top_cost - total)
+    assert counterfactual["savings_vs_top_pct"] < 0
+
+
+def test_cascade_keeps_first_answer_at_zero_threshold(tmp_path: Path) -> None:
+    data = _query(_make_test_client(tmp_path), router="cascade", cascade_threshold=0)
+
+    assert [s["tier"] for s in data["cascade"]["steps"]] == ["cheap"]
+    assert data["cascade"]["steps"][0]["escalated"] is False
+    assert data["selected_tier"] == "cheap"
+    assert data["counterfactual"]["savings_vs_top_pct"] > 0
+
+
+@pytest.mark.parametrize("threshold", [-0.1, 1.1])
+def test_cascade_rejects_invalid_threshold(tmp_path: Path, threshold: float) -> None:
+    resp = _make_test_client(tmp_path).post(
+        "/api/query",
+        json={"query": "hi", "router": "cascade", "cascade_threshold": threshold},
+    )
+    assert resp.status_code == 422
+
+
+@pytest.mark.parametrize("router", ["rag-heuristic", "query-only", "fixed"])
+def test_other_routers_have_no_cascade(tmp_path: Path, router: str) -> None:
+    assert _query(_make_test_client(tmp_path), router=router)["cascade"] is None
