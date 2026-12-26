@@ -105,15 +105,60 @@ With 76 training questions, a modest real benefit could easily go unseen.
 - **The judge is not independent.** The top model also grades its own answers. Hiding the author may not remove that bias.
 - **The data is partly artificial.** Questions written by an AI about a fictional company may not resemble your traffic.
 
-The retrieval and scoring problems were left unfixed on purpose. Fixing them would change the answers or scores and invalidate the numbers published here. The fixes belong in a new, relabeled run.
+The retrieval and scoring problems were left unfixed in this run on purpose. Fixing them changes the answers and scores, so the fixes belong in a [new, relabeled run](#the-second-run-v2).
 
 ## What would make the result stronger
 
-1. Fix the text splitting, the small-talk prompt and the scoring errors.
-2. Then label all 467 questions from scratch, which gives 140 test questions.
-3. Use a judge that is not one of the models being tested, and have a person check a sample of its scores.
+1. Label all 467 questions from scratch with the fixes [below](#the-second-run-v2), which gives 140 test questions.
+2. Use a judge that is not one of the models being tested, and have a person check a sample of its scores.
+3. Retrieve the needed text more often. The fixes below help only a little.
 4. Add more questions that only a stronger model can answer.
 5. Compare each router directly with always mid and always cheap, and decide in advance what size of gain would count.
+
+## The second run (v2)
+
+The code is ready for a second run, but **nothing has been labeled yet**. All results above are from the first run, v1.
+
+**What changed**
+
+- **Text splitting.** Chunks now end between sentences, and the overlap repeats whole sentences only. The old overlap also cut words in short documents: `X-RateLimit-Reset` reached the models as `Limit-Reset`. A sentence longer than a whole chunk is split between words.
+- **Search.** Each chunk is now embedded together with its document title. Clean splitting alone found slightly less of the needed text than v1.
+- **Small talk.** Models may answer greetings naturally. Factual answers must still come from the retrieved text.
+- **Scoring.** A yes/no answer that opens with the wrong word, or qualifies the right one, now goes to the judge. The faulty reference answer is corrected from $500 to $475, because SLA credits apply to the discounted fee.
+- **Judge.** `JUDGE_MODEL` sets the judge separately from the tiers. Live labeling does not start without it.
+
+**Is the needed text retrieved more often?** Slightly. This compares the saved v1 retrievals with the current code, using 8 chunks for both:
+
+| Needed text | Questions | v1 | Now | Gained | Lost |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| The paragraph the question was written from | 204 | 194 (95.1%) | 198 (97.1%) | 4 | 0 |
+| All text of every source document | 353 | 277 (78.5%) | 290 (82.2%) | 20 | 7 |
+| At least part of every source document | 353 | 326 (92.4%) | 326 (92.4%) | 7 | 7 |
+
+Only single-document questions record their paragraph. The second row is stricter than most questions need. Of the 7 failures caused by retrieval, 3 now get all their source text and 4 still do not.
+
+Repeat the comparison without any model calls:
+
+```bash
+uv run rag-router retrieval
+```
+
+**Labeling.** Set `GROQ_API_KEY` and `JUDGE_MODEL` in `.env`, then run:
+
+```bash
+uv run rag-router label --wait
+```
+
+| Model | Requests | Tokens, about | Days on Groq's free plan |
+| :--- | ---: | ---: | ---: |
+| Cheap | 467 | 780,000 | 5 |
+| Mid | 467 | 730,000 | 5 |
+| Top | 467 | 750,000 | 5 |
+| Judge | about 290, at most 467 without retries | 730,000 | 4 to 5 if hosted there |
+
+Each model has its own quota, so expect about 5 days in total. Using the top model as judge would take about 8. The estimate uses v1 answer lengths and Groq's [free limits](https://console.groq.com/docs/rate-limits) in December 2026: 100 requests and 200,000 tokens per model per day. Your account's limits may differ.
+
+**Results stay apart.** `label` always writes to `data/benchmark/runs/v2/`, never to v1. Add `--run v2` to `train`, `evaluate` and `frontier` to use the new labels. Their output goes to `data/models/v2/` and `data/benchmark/results/v2/`.
 
 ## Reproduce it offline
 

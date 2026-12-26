@@ -12,6 +12,7 @@ from rich.table import Table
 
 from rag_router.config import EMBEDDING_BACKENDS, Settings
 from rag_router.dataset import BenchmarkItem, BenchmarkPaths, QueryKind, build_benchmark
+from rag_router.dataset.build import RUN_DIRS
 from rag_router.eval.frontier import (
     FRONTIER_COLUMNS,
     build_frontier,
@@ -28,11 +29,14 @@ from rag_router.eval.report import (
     save_report,
     verdict,
 )
+from rag_router.eval.retrieval import check_retrieval
 from rag_router.gateway import MissingAPIKeyError, TieredGateway
 from rag_router.jsonl import read_jsonl
 from rag_router.labeling.runner import LabelingRunner, text_hash
-from rag_router.labeling.schemas import OracleLabel
-from rag_router.rag.pipeline import RAGPipeline
+from rag_router.labeling.schemas import OracleLabel, RetrievalRecord
+from rag_router.rag.chunker import CHUNKER_VERSION
+from rag_router.rag.pipeline import RAGPipeline, load_corpus_jsonl
+from rag_router.rag.prompts import RAG_SYSTEM_PROMPT, RAG_SYSTEM_PROMPT_V1
 from rag_router.routers import QueryMLRouter, RAGAwareRouter
 from rag_router.routers.artifacts import DEFAULT_MODELS_DIR
 from rag_router.routers.training import DEFAULT_COST_WEIGHT
@@ -47,9 +51,11 @@ def _paths(args: argparse.Namespace) -> BenchmarkPaths:
 
 
 def _models_dir(args: argparse.Namespace) -> Path:
-    """Routers trained on simulated labels stay apart from real ones."""
+    """Routers trained on simulated labels, or on another run, stay apart from the published ones."""
     base = Path(args.models_dir)
-    return base / "dry-run" if args.dry_run else base
+    if args.dry_run:
+        return base / "dry-run"
+    return base if args.run == "v1" else base / args.run
 
 
 def _load_items(paths: BenchmarkPaths) -> list[BenchmarkItem]:
@@ -62,7 +68,7 @@ def _load_items(paths: BenchmarkPaths) -> list[BenchmarkItem]:
 def _load_labeled(args: argparse.Namespace, split: str) -> tuple[list[LabeledQuery], int]:
     paths = _paths(args)
     items = [i for i in _load_items(paths) if i.split == split]
-    labels = read_jsonl(paths.runs(dry_run=args.dry_run) / "labels.jsonl", OracleLabel)
+    labels = read_jsonl(paths.runs(args.run, dry_run=args.dry_run) / "labels.jsonl", OracleLabel)
     return join_labels(items, labels), len(items)
 
 
@@ -94,6 +100,7 @@ def benchmark_pipeline(
         settings.embedding_model,
         str(settings.chunk_size_chars),
         str(settings.chunk_overlap_chars),
+        CHUNKER_VERSION,
     )
     index_key = f"{settings.embedding_backend}-{corpus_key}"
     settings = settings.model_copy(
@@ -108,6 +115,53 @@ def benchmark_pipeline(
     return pipeline, f"{index_key}-k{settings.default_top_k}"
 
 
+def cmd_retrieval(args: argparse.Namespace) -> int:
+    """Compare what v1 retrieved with what the current code retrieves, without any model call."""
+    paths = _paths(args)
+    settings = Settings()
+    if args.backend:
+        settings.embedding_backend = args.backend
+    docs = {d.doc_id: d for d in load_corpus_jsonl(paths.corpus)}
+    records = read_jsonl(paths.runs("v1") / "retrievals.jsonl", RetrievalRecord)
+    saved = {
+        r.query_id: r.retrieval for r in records if r.retrieval.features.top_k == settings.default_top_k
+    }
+    pipeline, _ = benchmark_pipeline(settings, paths, dry_run=True)
+    pairs = []
+    for item in _load_items(paths):
+        before = saved.get(item.query_id)
+        if before is None or before.query != item.query:
+            continue
+        old = check_retrieval(item, before, docs)
+        new = check_retrieval(item, pipeline.retrieve(item.query), docs)
+        if old and new:
+            pairs.append((old, new))
+    if not pairs:
+        console.print("[bold red]Error:[/bold red] No saved v1 retrievals to compare with.")
+        return 1
+
+    table = Table(title="Questions whose needed text was retrieved: v1 vs current code")
+    for column in ("Needed text", "Questions", "v1", "Now", "Gained", "Lost"):
+        table.add_column(column)
+    for label, name in (
+        ("Source paragraph", "paragraph"),
+        ("All text of every source document", "full_text"),
+        ("Part of every source document", "every_document"),
+    ):
+        hits = [(getattr(o, name), getattr(n, name)) for o, n in pairs]
+        hits = [(o, n) for o, n in hits if o is not None]
+        table.add_row(
+            label,
+            str(len(hits)),
+            str(sum(o for o, _ in hits)),
+            str(sum(n for _, n in hits)),
+            str(sum(n and not o for o, n in hits)),
+            str(sum(o and not n for o, n in hits)),
+        )
+    console.print(table)
+    return 0
+
+
 def cmd_label(args: argparse.Namespace) -> int:
     paths = _paths(args)
     items = _load_items(paths)
@@ -115,7 +169,20 @@ def cmd_label(args: argparse.Namespace) -> int:
     if args.backend:
         settings.embedding_backend = args.backend
     pipeline, index_key = benchmark_pipeline(settings, paths, dry_run=args.dry_run)
-    run_dir = paths.runs(dry_run=args.dry_run)
+    if not args.dry_run:
+        if not (settings.judge_model or "").strip():
+            console.print(
+                "[bold red]Error:[/bold red] JUDGE_MODEL is not set. Choose the model that grades "
+                "the answers, ideally one that is not a tier model, and add it to .env."
+            )
+            return 1
+        if settings.judge_is_tested():
+            console.print(
+                f"[yellow]The judge ({settings.judge_model}) is also a tested model, so it will "
+                "grade its own answers.[/yellow]"
+            )
+    # The published v1 run is frozen: today's prompts and scoring rules would change its labels
+    run_dir = paths.runs("v2", dry_run=args.dry_run)
     kinds = {QueryKind(k) for k in args.kind} if args.kind else None
 
     while True:
@@ -230,7 +297,7 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
         table.add_row(*policy_row(result))
     console.print(table)
     console.print(verdict(report.v3_vs_v2), highlight=False)
-    _, md_path = save_report(report, _paths(args).results)
+    _, md_path = save_report(report, _paths(args).results(args.run, dry_run=args.dry_run))
     console.print(f"Full report with ablation and feature importance: [cyan]{md_path}[/cyan]")
     return 0
 
@@ -243,9 +310,15 @@ def cmd_frontier(args: argparse.Namespace) -> int:
             test_rows,
             train_rows,
             total=total,
-            run_dir=_paths(args).runs(dry_run=args.dry_run),
+            run_dir=_paths(args).runs(args.run, dry_run=args.dry_run),
             models_dir=_models_dir(args),
             cost_weight=args.cost_weight,
+            # Dry runs are always labeled with the current prompt
+            system_prompt=(
+                RAG_SYSTEM_PROMPT_V1
+                if args.run == "v1" and not args.dry_run
+                else RAG_SYSTEM_PROMPT
+            ),
         )
     except (ValueError, FileNotFoundError, RuntimeError) as exc:
         console.print(f"[bold red]Error:[/bold red] {exc}")
@@ -266,7 +339,7 @@ def cmd_frontier(args: argparse.Namespace) -> int:
         f"[bold]{threshold:.2f}[/bold]. Use it with "
         f"`rag-router query --router cascade --threshold {threshold:.2f}`."
     )
-    for path in save_frontier(report, _paths(args).results):
+    for path in save_frontier(report, _paths(args).results(args.run, dry_run=args.dry_run)):
         console.print(f"Wrote [cyan]{path}[/cyan]")
     return 0
 
@@ -282,6 +355,14 @@ def register(sub: argparse._SubParsersAction) -> None:
         "--refresh-hotpot", action="store_true", help="Download the HotpotQA subset again"
     )
     p_build.set_defaults(func=cmd_build_dataset)
+
+    p_retrieval = sub.add_parser(
+        "retrieval",
+        parents=[common],
+        help="Check how often the needed text is retrieved, compared with v1 (no API calls)",
+    )
+    p_retrieval.add_argument("--backend", choices=EMBEDDING_BACKENDS, default=None)
+    p_retrieval.set_defaults(func=cmd_retrieval)
 
     p_label = sub.add_parser(
         "label", parents=[common], help="Answer with all tiers, score, and assign oracle tiers"
@@ -320,4 +401,10 @@ def register(sub: argparse._SubParsersAction) -> None:
     ):
         parser.add_argument("--models-dir", default=str(DEFAULT_MODELS_DIR))
         parser.add_argument("--dry-run", action="store_true", help="Use simulated labels")
+        parser.add_argument(
+            "--run",
+            choices=list(RUN_DIRS),
+            default="v1",
+            help="v1 is the published run; v2 uses labels made by `label` (default: v1)",
+        )
         parser.set_defaults(func=func)

@@ -90,7 +90,8 @@ class RAGPipeline:
             chunk_size_chars=self.settings.chunk_size_chars,
             chunk_overlap_chars=self.settings.chunk_overlap_chars,
         )
-        vectors = self.embedder.embed_documents([c.text for c in chunks])
+        # A chunk rarely repeats what its document is about, so the title is embedded with it
+        vectors = self.embedder.embed_documents([f"{c.title}\n\n{c.text}" for c in chunks])
         store = FAISSVectorStore(
             dimension=int(vectors.shape[1]),
             embedder_name=self.embedder.backend_name,
