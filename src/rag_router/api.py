@@ -8,6 +8,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from threading import Lock
 from typing import Annotated, Any
 
 from fastapi import FastAPI, HTTPException, Query
@@ -16,6 +17,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
+from rag_router import __version__
 from rag_router.cascade import (
     DEFAULT_CASCADE_THRESHOLD,
     CascadeResult,
@@ -25,14 +27,15 @@ from rag_router.cascade import (
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
 from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
-from rag_router.rag.pipeline import RAG_SYSTEM_PROMPT, RAGPipeline, format_rag_prompt
+from rag_router.rag.pipeline import RAGPipeline
+from rag_router.rag.prompts import RAG_SYSTEM_PROMPT, format_rag_prompt
+from rag_router.rag.vector_store import FAISSVectorStore
 from rag_router.routers import (
     HeuristicRAGPreviewRouter,
     QueryOnlyRouter,
     RoutingDecision,
 )
 from rag_router.schemas import (
-    CostRecord,
     GenerationResult,
     ModelTier,
     RetrievalResult,
@@ -121,13 +124,8 @@ def _can_run_live(settings: Settings, tier: ModelTier | None = None) -> bool:
     # Slim deployments such as the Vercel function leave LiteLLM out
     if importlib.util.find_spec("litellm") is None:
         return False
-    tiers = [settings.tier_spec(tier)] if tier is not None else list(settings.all_tiers().values())
-    for spec in tiers:
-        if spec.model.startswith("groq/") and not settings.has_valid_groq_key():
-            return False
-        if spec.model.startswith("openrouter/") and not settings.has_valid_openrouter_key():
-            return False
-    return True
+    tiers = [tier] if tier is not None else list(ModelTier)
+    return all(settings.has_key_for(settings.tier_spec(t).model) for t in tiers)
 
 
 @contextmanager
@@ -222,7 +220,7 @@ def create_app(
 
     api = FastAPI(
         title="RAG-Aware LLM Routing API",
-        version="0.1.0",
+        version=__version__,
         description="Retrieve-first LLM gateway exposing retrieval signals, routing traces, and cost logs.",
     )
 
@@ -236,26 +234,24 @@ def create_app(
         allow_headers=["*"],
     )
 
-    def _ensure_ready() -> None:
-        if rag_pipeline.vector_store is not None:
-            return
-        manifest = cfg.vector_index_dir / "manifest.json"
-        if not manifest.exists():
-            rag_pipeline.ingest(persist=True)
-            return
-        try:
-            store = rag_pipeline.ensure_index_loaded()
-        except (FileNotFoundError, ValueError, KeyError):
-            rag_pipeline.ingest(persist=True)
-            return
-        if not store.embedder_name.startswith(f"{cfg.embedding_backend}:"):
-            rag_pipeline.vector_store = None
-            rag_pipeline.ingest(persist=True)
+    index_lock = Lock()
+
+    def _ensure_ready() -> FAISSVectorStore:
+        """Load the index once, rebuilding it if it is missing or does not fit the settings."""
+        with index_lock:
+            try:
+                return rag_pipeline.ensure_index_loaded()
+            except (FileNotFoundError, ValueError, KeyError):
+                return rag_pipeline.ingest(persist=True)
+
+    def _rule_decisions(query: str, retrieval: RetrievalResult) -> dict[str, RoutingDecision]:
+        """What both hand-written routers would pick, shown next to every result."""
+        routers = (HeuristicRAGPreviewRouter(cfg.embedding_backend), QueryOnlyRouter())
+        return {r.name: r.route(query, retrieval.features) for r in routers}
 
     @api.get("/api/health")
     def get_health() -> dict[str, Any]:
-        _ensure_ready()
-        store = rag_pipeline.ensure_index_loaded()
+        store = _ensure_ready()
         return {
             "status": "ok",
             "live_capable": _can_run_live(cfg),
@@ -297,14 +293,8 @@ def create_app(
     def post_retrieve(req: RetrieveRequest) -> RetrieveResponse:
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
-        rag_router = HeuristicRAGPreviewRouter(cfg.embedding_backend)
-        qo_router = QueryOnlyRouter()
         return RetrieveResponse(
-            retrieval=retrieval,
-            decisions={
-                rag_router.name: rag_router.route(req.query, retrieval.features),
-                qo_router.name: qo_router.route(req.query, retrieval.features),
-            },
+            retrieval=retrieval, decisions=_rule_decisions(req.query, retrieval)
         )
 
     @api.post("/api/query", response_model=QueryResponse)
@@ -316,13 +306,6 @@ def create_app(
 
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
-
-        rag_router = HeuristicRAGPreviewRouter(cfg.embedding_backend)
-        qo_router = QueryOnlyRouter()
-        decisions = {
-            rag_router.name: rag_router.route(req.query, retrieval.features),
-            qo_router.name: qo_router.route(req.query, retrieval.features),
-        }
 
         # A cascade picks its tier after generation and may need all three
         chosen = active_router.route(req.query, retrieval.features) if active_router else None
@@ -372,7 +355,7 @@ def create_app(
             router_name=router_name,
             selected_tier=generation.tier,
             routing_reason=reason,
-            decisions=decisions,
+            decisions=_rule_decisions(req.query, retrieval),
             retrieval=retrieval,
             generation=generation,
             counterfactual=_compute_counterfactual(
@@ -387,13 +370,8 @@ def create_app(
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
 
-        rag_router = HeuristicRAGPreviewRouter(cfg.embedding_backend)
-        qo_router = QueryOnlyRouter()
-        rag_decision = rag_router.route(req.query, retrieval.features)
-        decisions = {
-            rag_router.name: rag_decision,
-            qo_router.name: qo_router.route(req.query, retrieval.features),
-        }
+        decisions = _rule_decisions(req.query, retrieval)
+        rag_decision = decisions[HeuristicRAGPreviewRouter().name]
 
         use_dry_run = (
             req.dry_run if req.dry_run is not None else (not _can_run_live(cfg))
@@ -439,9 +417,9 @@ def create_app(
         limit: int = Query(default=50, ge=1, le=500),
         include_dry_run: bool = Query(default=True),
     ) -> dict[str, Any]:
-        logger = CostLogger(cfg.cost_log_path)
-        records: list[CostRecord] = logger.read_all(include_dry_run=include_dry_run)
-        summary = logger.summarize(
+        cost_logger = CostLogger(cfg.cost_log_path)
+        records = cost_logger.read_all(include_dry_run=include_dry_run)
+        summary = cost_logger.summarize(
             top_pricing=cfg.tier_spec(ModelTier.TOP).pricing,
             cheap_pricing=cfg.tier_spec(ModelTier.CHEAP).pricing,
             include_dry_run=include_dry_run,

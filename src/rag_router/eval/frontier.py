@@ -20,11 +20,11 @@ from rag_router.eval.frontier_chart import render_svg
 from rag_router.eval.frontier_schemas import FrontierPoint, FrontierReport
 from rag_router.eval.policies import (
     LabeledQuery,
-    _interval,
-    _resamples,
+    bootstrap_interval,
+    bootstrap_resamples,
     to_training_examples,
 )
-from rag_router.eval.report import _table
+from rag_router.eval.report import markdown_table
 from rag_router.jsonl import read_jsonl
 from rag_router.labeling.runner import text_hash
 from rag_router.labeling.schemas import CompletionRecord, RetrievalRecord
@@ -165,7 +165,7 @@ def score_point(
         threshold=threshold,
         tuned=tuned,
         pass_rate=round(float(passed.mean()), 4),
-        pass_rate_ci=_interval(passed[_resamples(len(rows))].mean(axis=1)),
+        pass_rate_ci=bootstrap_interval(passed[bootstrap_resamples(len(rows))].mean(axis=1)),
         avg_quality=round(float(column("quality")[idx, ranks].mean()), 4),
         cost_per_query_usd=round(float(spent / len(rows)), 10),
         savings_vs_top_pct=round(float(1 - spent / top_cost) * 100, 2) if top_cost else 0.0,
@@ -351,14 +351,14 @@ def to_markdown(report: FrontierReport) -> str:
         "",
         "Tuned thresholds first, then strategies without one. These are the fair comparisons.",
         "",
-        _table(FRONTIER_COLUMNS, [point_row(p) for p in operating_points(report)]),
+        markdown_table(FRONTIER_COLUMNS, [point_row(p) for p in operating_points(report)]),
         "",
         "## Threshold sweeps",
         "",
         ("Descriptive only: these thresholds were not chosen on training data, so the best row "
         "here is not a fair result."),
         "",
-        _table(FRONTIER_COLUMNS, [point_row(p) for p in swept]),
+        markdown_table(FRONTIER_COLUMNS, [point_row(p) for p in swept]),
         "",
         "## Notes",
         "",

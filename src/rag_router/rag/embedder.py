@@ -135,7 +135,7 @@ class OpenRouterEmbedder:
 
 
 class TfidfEmbedder:
-    """Zero-network lexical embedder using L2-normalized character/word TF-IDF vectors.
+    """Zero-network lexical embedder using L2-normalized word and bigram TF-IDF vectors.
 
     Ideal for deterministic unit tests and air-gapped environments.
     """

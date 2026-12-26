@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from rag_router.jsonl import append_jsonl, read_jsonl
 from rag_router.schemas import (
     CostRecord,
     GenerationResult,
@@ -66,9 +67,7 @@ class CostLogger:
         self.log_path = Path(log_path)
 
     def log_record(self, record: CostRecord) -> CostRecord:
-        self.log_path.parent.mkdir(parents=True, exist_ok=True)
-        with self.log_path.open("a", encoding="utf-8") as fh:
-            fh.write(record.model_dump_json() + "\n")
+        append_jsonl(self.log_path, record)
         return record
 
     def log_generation(
@@ -104,19 +103,8 @@ class CostLogger:
         return self.log_record(record)
 
     def read_all(self, *, include_dry_run: bool = True) -> list[CostRecord]:
-        if not self.log_path.exists():
-            return []
-        records: list[CostRecord] = []
-        with self.log_path.open("r", encoding="utf-8") as fh:
-            for line in fh:
-                raw = line.strip()
-                if not raw:
-                    continue
-                rec = CostRecord.model_validate_json(raw)
-                if not include_dry_run and rec.dry_run:
-                    continue
-                records.append(rec)
-        return records
+        records = read_jsonl(self.log_path, CostRecord, skip_partial_tail=True)
+        return [rec for rec in records if include_dry_run or not rec.dry_run]
 
     def summarize(
         self,

@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from rag_router.answer_text import cited_doc_ids
 from rag_router.dataset.schemas import BenchmarkItem, QueryKind
-from rag_router.labeling.checks import cited_doc_ids, token_f1
+from rag_router.labeling.checks import token_f1
 from rag_router.labeling.schemas import (
     PASS_THRESHOLD,
     CompletionRecord,

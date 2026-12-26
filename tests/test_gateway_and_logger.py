@@ -117,3 +117,26 @@ def test_live_mode_retries_on_groq_rate_limit(tmp_path: Path) -> None:
     assert mock_comp.call_count == 2
     mock_sleep.assert_called_once()
     assert result.text == "Recovered after 429."
+
+
+def test_missing_usage_estimate_counts_the_system_prompt(tmp_path: Path) -> None:
+    settings = Settings(cost_log_path=tmp_path / "cost.jsonl", groq_api_key="gsk_test")
+    response = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content="Hello."))], usage=None
+    )
+    with patch("litellm.completion", return_value=response):
+        result = TieredGateway(settings=settings).generate("Hi", system_prompt="x" * 400)
+    assert result.prompt_tokens >= 100
+
+
+def test_cost_log_survives_an_interrupted_write(tmp_path: Path) -> None:
+    log_file = tmp_path / "cost.jsonl"
+    logger = CostLogger(log_file)
+    settings = Settings(cost_log_path=log_file)
+    gateway = TieredGateway(settings=settings, cost_logger=logger, dry_run=True)
+    gateway.generate("first")
+    with log_file.open("a", encoding="utf-8") as fh:
+        fh.write('{"request_id": "cut o')
+    assert [r.query for r in logger.read_all()] == ["first"]
+    gateway.generate("second")
+    assert [r.query for r in logger.read_all()] == ["first", "second"]

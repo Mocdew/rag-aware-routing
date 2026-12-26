@@ -22,6 +22,10 @@ from rag_router.schemas import (
 )
 
 
+class IndexMismatchError(ValueError):
+    """The saved index was built with a different embedder, so its scores would be meaningless."""
+
+
 @dataclass
 class RAGResponse:
     """Combined retrieval, routing decision, and LLM generation telemetry."""
@@ -103,9 +107,16 @@ class RAGPipeline:
         if self.vector_store is not None:
             return self.vector_store
         index_dir = self.settings.vector_index_dir
+        store = FAISSVectorStore.load(index_dir)
+        if store.embedder_name != self.embedder.backend_name:
+            raise IndexMismatchError(
+                f"The index in '{index_dir}' was built with {store.embedder_name}, but this run "
+                f"uses {self.embedder.backend_name}. Rebuild it with `rag-router ingest --backend "
+                f"{self.settings.embedding_backend}`, or switch the embedding backend."
+            )
         self.embedder.load_state(index_dir)
-        self.vector_store = FAISSVectorStore.load(index_dir)
-        return self.vector_store
+        self.vector_store = store
+        return store
 
     def retrieve(self, query: str, *, top_k: int | None = None) -> RetrievalResult:
         """Embed query, retrieve top-k chunks, and extract RAG-aware routing features."""
@@ -136,12 +147,7 @@ class RAGPipeline:
         """Retrieve first, route on (query, retrieval.features), generate, and log cost."""
         retrieval = self.retrieve(query, top_k=top_k)
 
-        active_router: BaseRouter
-        if router is not None:
-            active_router = router
-        else:
-            active_router = FixedTierRouter(tier or ModelTier.CHEAP)
-
+        active_router = router or FixedTierRouter(tier or ModelTier.CHEAP)
         decision = active_router.route(query, retrieval.features)
         rag_prompt = format_rag_prompt(query, retrieval.chunks)
 

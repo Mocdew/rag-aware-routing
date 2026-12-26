@@ -32,8 +32,8 @@ def _is_daily_limit(exc: Exception) -> bool:
     return "per day" in text or "(rpd)" in text or "(tpd)" in text
 
 
-def _estimate_tokens(text: str) -> int:
-    """Fast deterministic token approximation (~4 chars/token) used only in dry-run mode."""
+def estimate_tokens(text: str) -> int:
+    """Fast deterministic token approximation (~4 chars/token) for calls without usage data."""
     return max(1, round(len(text) / 4.0))
 
 
@@ -186,9 +186,12 @@ class TieredGateway:
 
         text = response.choices[0].message.content or ""
         usage = getattr(response, "usage", None)
-        prompt_tokens = int(getattr(usage, "prompt_tokens", 0) or _estimate_tokens(prompt))
+        full_input = f"{system_prompt or ''}\n{prompt}"
+        prompt_tokens = int(
+            getattr(usage, "prompt_tokens", 0) or estimate_tokens(full_input)
+        )
         completion_tokens = int(
-            getattr(usage, "completion_tokens", 0) or _estimate_tokens(text)
+            getattr(usage, "completion_tokens", 0) or estimate_tokens(text)
         )
         total_tokens = int(
             getattr(usage, "total_tokens", 0) or (prompt_tokens + completion_tokens)
@@ -260,7 +263,7 @@ class TieredGateway:
             AttributeError,
             litellm.exceptions.ModelNotMappedError,
         ):
-            litellm_total = 0.0
+            pass  # Unknown price: report the zero cost of the tier table
 
         return p_cost, c_cost, table_total, "tier_table"
 
@@ -274,14 +277,14 @@ class TieredGateway:
         """Offline simulation that exercises prompt assembly, token accounting, and tier pricing."""
         t0 = time.perf_counter()
         full_input = f"{system_prompt or ''}\n{prompt}"
-        prompt_tokens = _estimate_tokens(full_input)
+        prompt_tokens = estimate_tokens(full_input)
 
         # Keep simulated completion length consistent across tiers for apples-to-apples dry-run cost comparison
         simulated_output = (
             f"[DRY-RUN | tier={spec.tier.value} | model={spec.model}] "
             f"Simulated grounded response for prompt ({prompt_tokens} est. input tokens)."
         )
-        completion_tokens = max(64, _estimate_tokens(simulated_output))
+        completion_tokens = max(64, estimate_tokens(simulated_output))
         prompt_cost, completion_cost, total_cost = spec.pricing.compute_cost(
             prompt_tokens, completion_tokens
         )

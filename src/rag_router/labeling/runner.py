@@ -19,7 +19,7 @@ import openai
 
 from rag_router.dataset.schemas import BenchmarkItem, QueryKind
 from rag_router.dataset.split import interleaved_order, stable_hash
-from rag_router.gateway import DailyQuotaExceededError, _estimate_tokens
+from rag_router.gateway import DailyQuotaExceededError, estimate_tokens
 from rag_router.jsonl import append_jsonl, read_jsonl, write_jsonl
 from rag_router.labeling.checks import rule_score
 from rag_router.labeling.judge import (
@@ -36,7 +36,8 @@ from rag_router.labeling.schemas import (
     OracleLabel,
     RetrievalRecord,
 )
-from rag_router.rag.pipeline import RAG_SYSTEM_PROMPT, RAGPipeline, format_rag_prompt
+from rag_router.rag.pipeline import RAGPipeline
+from rag_router.rag.prompts import RAG_SYSTEM_PROMPT, format_rag_prompt
 from rag_router.schemas import GenerationResult, ModelTier, RetrievalResult
 
 JUDGE_TIER = ModelTier.TOP
@@ -188,7 +189,7 @@ class LabelingRunner:
         **kwargs: object,
     ) -> GenerationResult | None:
         """Paced call on whichever host is free soonest; None when none has quota left."""
-        estimate = _estimate_tokens(system_prompt + prompt) + EXPECTED_COMPLETION_TOKENS
+        estimate = estimate_tokens(system_prompt + prompt) + EXPECTED_COMPLETION_TOKENS
         # Without a key, saved answers from the extra host still count but it gets no new calls
         usable = self.models[tier] if self.use_extra_host else self.models[tier][:1]
         while hosts := [m for m in usable if m not in report.exhausted_models]:

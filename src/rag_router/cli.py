@@ -9,15 +9,16 @@ from pathlib import Path
 
 import httpx
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.table import Table
 
 from rag_router import cli_benchmark
 from rag_router.cascade import DEFAULT_CASCADE_THRESHOLD, CascadeResult, run_cascade
-from rag_router.config import Settings
+from rag_router.config import EMBEDDING_BACKENDS, Settings
 from rag_router.cost_logger import CostLogger
 from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
-from rag_router.rag.pipeline import RAGPipeline
+from rag_router.rag.pipeline import IndexMismatchError, RAGPipeline
 from rag_router.routers import (
     BaseRouter,
     FixedTierRouter,
@@ -217,8 +218,8 @@ def _render_retrieval(retrieval: RetrievalResult) -> None:
     for sc in retrieval.chunks:
         chunks_table.add_row(
             str(sc.rank),
-            sc.chunk.chunk_id,
-            sc.chunk.title,
+            escape(sc.chunk.chunk_id),
+            escape(sc.chunk.title),
             f"{sc.score:.4f}",
         )
     console.print(chunks_table)
@@ -226,7 +227,8 @@ def _render_retrieval(retrieval: RetrievalResult) -> None:
 
 
 def _render_answer(gen: GenerationResult) -> None:
-    console.print(Panel(gen.text, title="Answer", subtitle="DRY-RUN" if gen.dry_run else "LIVE"))
+    # Escaped, or Rich would read a citation such as [limits-02] as a style tag and drop it
+    console.print(Panel(escape(gen.text), title="Answer", subtitle="DRY-RUN" if gen.dry_run else "LIVE"))
 
 
 def _render_cascade(result: CascadeResult, retrieval: RetrievalResult) -> None:
@@ -262,35 +264,38 @@ def _render_cascade(result: CascadeResult, retrieval: RetrievalResult) -> None:
     )
 
 
+def _open_pipeline(settings: Settings, *, dry_run: bool) -> RAGPipeline:
+    """Pipeline over the saved index, building it from the sample corpus on first use."""
+    pipeline = RAGPipeline(
+        settings=settings, gateway=TieredGateway(settings=settings, dry_run=dry_run)
+    )
+    if not (settings.vector_index_dir / "manifest.json").exists():
+        console.print("[yellow]No vector index found; ingesting sample corpus automatically...[/yellow]")
+        pipeline.ingest(persist=True)
+    return pipeline
+
+
 def cmd_query(args: argparse.Namespace) -> int:
     settings = _build_settings(args.backend)
     use_cascade = args.router == "cascade"
     try:
         router = None if use_cascade else _build_router(args, settings)
-    except (FileNotFoundError, RuntimeError) as exc:
-        console.print(f"[bold red]Error:[/bold red] {exc}")
+    except RuntimeError as exc:  # Trained with a different scikit-learn version
+        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
         return 1
 
-    gateway = TieredGateway(settings=settings, dry_run=args.dry_run)
-    pipeline = RAGPipeline(settings=settings, gateway=gateway)
+    pipeline = _open_pipeline(settings, dry_run=args.dry_run)
+    if use_cascade:
+        retrieval = pipeline.retrieve(args.question, top_k=args.top_k)
+        result = run_cascade(
+            pipeline.gateway, args.question, retrieval, threshold=args.threshold
+        )
+        _render_retrieval(retrieval)
+        _render_answer(result.final.generation)
+        _render_cascade(result, retrieval)
+        return 0
 
-    if not (settings.vector_index_dir / "manifest.json").exists():
-        console.print("[yellow]No vector index found; ingesting sample corpus automatically...[/yellow]")
-        pipeline.ingest(persist=True)
-
-    try:
-        if use_cascade:
-            retrieval = pipeline.retrieve(args.question, top_k=args.top_k)
-            result = run_cascade(gateway, args.question, retrieval, threshold=args.threshold)
-            _render_retrieval(retrieval)
-            _render_answer(result.final.generation)
-            _render_cascade(result, retrieval)
-            return 0
-        resp = pipeline.answer(args.question, router=router, top_k=args.top_k)
-    except (MissingAPIKeyError, DailyQuotaExceededError) as exc:
-        console.print(f"[bold red]Error:[/bold red] {exc}")
-        return 1
-
+    resp = pipeline.answer(args.question, router=router, top_k=args.top_k)
     _render_retrieval(resp.retrieval)
 
     gen = resp.generation
@@ -309,14 +314,9 @@ def cmd_query(args: argparse.Namespace) -> int:
 
 def cmd_compare_tiers(args: argparse.Namespace) -> int:
     settings = _build_settings(args.backend)
-    gateway = TieredGateway(settings=settings, dry_run=args.dry_run)
-    pipeline = RAGPipeline(settings=settings, gateway=gateway)
+    pipeline = _open_pipeline(settings, dry_run=args.dry_run)
 
-    if not (settings.vector_index_dir / "manifest.json").exists():
-        console.print("[yellow]No vector index found; ingesting sample corpus automatically...[/yellow]")
-        pipeline.ingest(persist=True)
-
-    table = Table(title=f"3-Tier Comparison: '{args.question}'")
+    table = Table(title=f"3-Tier Comparison: '{escape(args.question)}'")
     table.add_column("Tier", style="bold cyan")
     table.add_column("Model", style="white")
     table.add_column("Tokens (in/out)", justify="right")
@@ -324,22 +324,17 @@ def cmd_compare_tiers(args: argparse.Namespace) -> int:
     table.add_column("LLM Latency", justify="right")
     table.add_column("Answer Preview", style="dim")
 
-    try:
-        for tier in ModelTier:
-            resp = pipeline.answer(args.question, tier=tier, top_k=args.top_k)
-            g = resp.generation
-            preview = g.text.replace("\n", " ")[:75] + ("..." if len(g.text) > 75 else "")
-            table.add_row(
-                tier.value.upper(),
-                g.model,
-                f"{g.prompt_tokens} / {g.completion_tokens}",
-                f"${g.total_cost_usd:.6f}",
-                f"{g.latency_ms:.1f} ms",
-                preview,
-            )
-    except (MissingAPIKeyError, DailyQuotaExceededError) as exc:
-        console.print(f"[bold red]Error:[/bold red] {exc}")
-        return 1
+    for tier in ModelTier:
+        g = pipeline.answer(args.question, tier=tier, top_k=args.top_k).generation
+        preview = g.text.replace("\n", " ")[:75] + ("..." if len(g.text) > 75 else "")
+        table.add_row(
+            tier.value.upper(),
+            g.model,
+            f"{g.prompt_tokens} / {g.completion_tokens}",
+            f"${g.total_cost_usd:.6f}",
+            f"{g.latency_ms:.1f} ms",
+            escape(preview),
+        )
 
     console.print(table)
     return 0
@@ -407,7 +402,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ingest.add_argument("--corpus", type=str, default=None, help="Path to JSONL corpus")
     p_ingest.add_argument(
         "--backend",
-        choices=["fastembed", "openrouter", "tfidf"],
+        choices=EMBEDDING_BACKENDS,
         default=None,
         help="Override embedding backend",
     )
@@ -442,7 +437,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_query.add_argument("--dry-run", action="store_true", help="Simulate LLM call without API spend")
     p_query.add_argument(
         "--backend",
-        choices=["fastembed", "openrouter", "tfidf"],
+        choices=EMBEDDING_BACKENDS,
         default=None,
         help="Override embedding backend",
     )
@@ -454,7 +449,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_cmp.add_argument("--dry-run", action="store_true", help="Simulate LLM calls offline")
     p_cmp.add_argument(
         "--backend",
-        choices=["fastembed", "openrouter", "tfidf"],
+        choices=EMBEDDING_BACKENDS,
         default=None,
         help="Override embedding backend",
     )
@@ -472,13 +467,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_serve.add_argument(
         "--host",
         type=str,
-        default=os.environ.get("HOST", "127.0.0.1"),
+        default=os.environ.get("HOST") or "127.0.0.1",
         help="Bind host (default: $HOST or 127.0.0.1)",
     )
     p_serve.add_argument(
         "--port",
         type=int,
-        default=int(os.environ.get("PORT", "8000")),
+        default=os.environ.get("PORT") or 8000,
         help="Bind port (default: $PORT or 8000)",
     )
     p_serve.add_argument("--reload", action="store_true", help="Enable auto-reload for development")
@@ -507,7 +502,16 @@ def cmd_serve(args: argparse.Namespace) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
-    return int(args.func(args))
+    try:
+        return int(args.func(args))
+    except (
+        FileNotFoundError,
+        IndexMismatchError,
+        MissingAPIKeyError,
+        DailyQuotaExceededError,
+    ) as exc:
+        console.print(f"[bold red]Error:[/bold red] {escape(str(exc))}")
+        return 1
 
 
 if __name__ == "__main__":
