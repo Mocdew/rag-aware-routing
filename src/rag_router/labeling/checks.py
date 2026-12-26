@@ -12,6 +12,7 @@ _HEDGE = re.compile(
     r"\b(?:however|general knowledge|generally|typically|commonly|usually|that said|"
     r"outside (?:of )?the (?:provided |retrieved )?context|as far as i know)\b"
 )
+_CONTRAST = re.compile(r"\b(?:but|however|although|though|whereas|while|only|except)\b")
 _ARTICLES = re.compile(r"\b(?:a|an|the)\b")
 MAX_ABSTENTION_WORDS = 120
 MAX_CHITCHAT_WORDS = 80
@@ -66,10 +67,15 @@ def rule_score(item: BenchmarkItem, answer: str) -> tuple[float, str] | None:
         # Yes/no answers can appear incidentally, so they only count as the opening word
         if normalize(item.reference_answer) in ("yes", "no"):
             opening = re.match(r"\W*(yes|no)\b", text)
-            if opening is None:
+            # "Yes, A was, but B was not" means no to "Were both...?", so only an unqualified
+            # match is conclusive and the judge reads everything else
+            if (
+                opening is None
+                or opening.group(1) != normalize(item.reference_answer)
+                or _CONTRAST.search(text)
+            ):
                 return None
-            ok = opening.group(1) == normalize(item.reference_answer)
-            return float(ok), "Yes/no answer compared with the reference."
+            return 1.0, "Yes/no answer matches the reference."
         # When the question already names the answer ("A or B?"), a wrong choice also contains it
         named_in_query = has_required_facts(item.query, item.required_facts)
         if found and not abstained and not named_in_query:

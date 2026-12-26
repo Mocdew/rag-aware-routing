@@ -13,6 +13,11 @@ EmbeddingBackend = Literal["fastembed", "openrouter", "tfidf"]
 EMBEDDING_BACKENDS: tuple[EmbeddingBackend, ...] = get_args(EmbeddingBackend)
 
 
+def _bare_name(model: str) -> str:
+    """Model name without its host or a variant suffix such as `:free`."""
+    return model.split("/")[-1].split(":")[0].lower()
+
+
 class Settings(BaseSettings):
     """Centralized configuration for Groq / LiteLLM providers, model tiers, RAG index, and logs."""
 
@@ -35,6 +40,13 @@ class Settings(BaseSettings):
     label_top_extra_model: str = "cerebras/gpt-oss-120b"  # Must be the same model as TOP
     label_extra_tokens_per_minute: int = 30_000  # Cerebras free trial limits
     label_extra_requests_per_minute: int = 5
+
+    # Model that grades answers in `rag-router label` (LiteLLM format). Live labeling needs it set.
+    # Choose one that is not a tier model, because a tested model also grades its own answers.
+    judge_model: str | None = None
+    judge_max_tokens: int = 1536  # Raise this for judges that spend a lot on hidden reasoning
+    judge_tokens_per_minute: int | None = None  # Defaults to tier_tokens_per_minute
+    judge_requests_per_minute: int | None = None  # Defaults to no limit
 
     # Model slugs (LiteLLM format) — ordered strictly by capability (20B MoE -> 27B Dense -> 120B Flagship)
     tier_cheap_model: str = "groq/openai/gpt-oss-20b"
@@ -111,6 +123,17 @@ class Settings(BaseSettings):
                 f"({main}), or labels would mix two models."
             )
         return [main]
+
+    def judge_models(self) -> list[str]:
+        """Hosts whose verdicts count while labeling; the TOP tier's when no judge is set."""
+        top = self.labeling_models(ModelTier.TOP)
+        judge = (self.judge_model or "").strip()
+        return top if not judge or judge in top else [judge]
+
+    def judge_is_tested(self) -> bool:
+        """Whether the judge also writes answers, on this host or another one."""
+        tested = {_bare_name(spec.model) for spec in self.all_tiers().values()}
+        return any(_bare_name(model) in tested for model in self.judge_models())
 
     def tier_spec(self, tier: ModelTier) -> TierSpec:
         """Return model and pricing configuration for the requested tier."""

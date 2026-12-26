@@ -50,7 +50,8 @@ FIXED_STRATEGY = "fixed"
 class AnswerCache:
     """Finds the retrieval and answers that each label was scored on in the append-only caches."""
 
-    def __init__(self, run_dir: Path) -> None:
+    def __init__(self, run_dir: Path, system_prompt: str = RAG_SYSTEM_PROMPT) -> None:
+        self._system_prompt = system_prompt
         self._retrievals: dict[str, list[RetrievalResult]] = defaultdict(list)
         for r in read_jsonl(run_dir / "retrievals.jsonl", RetrievalRecord, skip_partial_tail=True):
             self._retrievals[r.query_id].append(r.retrieval)
@@ -68,9 +69,8 @@ class AnswerCache:
         for retrieval in reversed(self._retrievals[item.query_id]):
             if retrieval.query != item.query or retrieval.features != label.features:
                 continue
-            prompt_hash = text_hash(
-                RAG_SYSTEM_PROMPT, format_rag_prompt(item.query, retrieval.chunks)
-            )
+            prompt = format_rag_prompt(item.query, retrieval.chunks)
+            prompt_hash = text_hash(self._system_prompt, prompt)
             answers = [
                 self._completions.get(
                     (item.query_id, t, prompt_hash, label.outcomes[t].cost_usd)
@@ -245,6 +245,7 @@ def build_frontier(
     run_dir: Path,
     models_dir: Path,
     cost_weight: float = DEFAULT_COST_WEIGHT,
+    system_prompt: str = RAG_SYSTEM_PROMPT,
 ) -> FrontierReport:
     for split, rows in (("test", test_rows), ("training", train_rows)):
         if not rows:
@@ -259,7 +260,7 @@ def build_frontier(
     v3_proba = predict_tier_proba(
         v3.model, feature_matrix(queries, [r.label.features for r in test_rows], v2_proba)
     )
-    cache = AnswerCache(run_dir)
+    cache = AnswerCache(run_dir, system_prompt)
     confidence = confidence_matrix(test_rows, cache)
     cascade_threshold = tune_cascade_threshold(
         confidence_matrix(train_rows, cache), to_training_examples(train_rows), cost_weight

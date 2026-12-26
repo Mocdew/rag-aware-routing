@@ -84,7 +84,7 @@ Open http://localhost:3000. The API runs at http://127.0.0.1:8000.
 
 **Retrieval signals.** The 13 signals cover how well the best passages match (`top1_score`, `mean_topk_score`), how far the first stands out (`score_gap_1_2`, `score_entropy`), how many documents they come from (`unique_doc_count`, `doc_dispersion`), and the size of the question and context. The full list is `RetrievalFeatures` in [schemas.py](src/rag_router/schemas.py).
 
-**Using your own documents.** `v3` learned from scores on the benchmark index, with FastEmbed and 8 retrieved chunks. Retrain it before relying on it with other documents or embeddings.
+**Using your own documents.** `v3` learned from scores on the v1 benchmark index, with FastEmbed and 8 retrieved chunks. Text splitting and embedding have changed since, which shifts those scores. Retrain it before relying on it with other documents or embeddings.
 
 **Cascade check.** The check makes no model call. It looks for cut-off answers, abstentions, missing or invented citations, and numbers or wording that the retrieved text does not support. It cannot catch wrong reasoning from supported text.
 
@@ -101,7 +101,7 @@ Run `uv run rag-router <command> --help` for all options.
 | `compare-tiers` | Answer one question with all three tiers |
 | `stats` | Summarize logged cost and savings against always using `TOP` |
 | `serve` | Run the API |
-| `build-dataset`, `label`, `train`, `evaluate`, `frontier` | Run the [benchmark](#run-the-benchmark) |
+| `build-dataset`, `retrieval`, `label`, `train`, `evaluate`, `frontier` | Run the [benchmark](#run-the-benchmark) |
 
 ## API
 
@@ -150,7 +150,7 @@ curl -s http://127.0.0.1:8000/api/query \
 - **The tuned cascade never moves up a tier,** so it matches always using `CHEAP`. Its answer check told good complete answers from bad ones no better than chance (AUC 0.52 on 41 training answers).
 - **No labeled question passed only on `TOP`.**
 
-Known retrieval and scoring problems also affect these numbers, and the `TOP` model judges its own answers. The [benchmark write-up](docs/benchmark.md) covers the method, the limits and what would make the result stronger.
+Known retrieval and scoring problems also affect these numbers, and the `TOP` model judged its own answers. The [benchmark write-up](docs/benchmark.md) covers the method, the limits and what would make the result stronger.
 
 ## Run the benchmark
 
@@ -161,19 +161,21 @@ uv run rag-router evaluate
 uv run rag-router frontier
 ```
 
-To label more questions, set `GROQ_API_KEY` and run the full sequence:
+A second run, v2, fixes known problems in the first but has not been labeled yet. To label it, set `GROQ_API_KEY` and `JUDGE_MODEL`, then run the full sequence:
 
 ```bash
 uv run rag-router build-dataset   # compile the documents and 467 questions
 uv run rag-router label --wait    # answer and score, pausing when the daily quota runs out
-uv run rag-router train           # train v2 and v3
-uv run rag-router evaluate        # compare strategies on the test questions
-uv run rag-router frontier        # tune the cascade and chart cost against quality
+uv run rag-router train --run v2     # train routers v2 and v3
+uv run rag-router evaluate --run v2  # compare strategies on the test questions
+uv run rag-router frontier --run v2  # tune the cascade and chart cost against quality
 ```
 
 - **Try it first:** `label`, `train`, `evaluate` and `frontier` accept `--dry-run`, which simulates answers and stores them separately.
 - **Resuming:** answers and scores are saved as they arrive, so rerunning `label` does not repeat finished calls.
-- **Faster labeling:** `TOP` also does the judging, so its quota runs out first. Set `CEREBRAS_API_KEY` to share that work with Cerebras, which hosts the same model.
+- **Published run:** `label` writes only to `data/benchmark/runs/v2/`. Without `--run v2`, the other commands use the published v1 run.
+- **Judge:** choose a `JUDGE_MODEL` that is not one of the three tiers, so that no model grades its own answers.
+- **Quota:** labeling everything takes about 5 days on Groq's free plan. See the [estimate](docs/benchmark.md#the-second-run-v2). Set `CEREBRAS_API_KEY` to share `TOP` work with Cerebras, which hosts the same model.
 
 ### Dataset
 

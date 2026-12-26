@@ -26,7 +26,7 @@ from rag_router.labeling.checks import (
 from rag_router.labeling.judge import JudgeParseError, blind_order, parse_judge_reply
 from rag_router.labeling.oracle import assign_oracle_tier
 from rag_router.labeling.runner import LabelingReport, LabelingRunner, TokenPacer
-from rag_router.labeling.schemas import OracleLabel, TierOutcome
+from rag_router.labeling.schemas import Judgment, OracleLabel, TierOutcome
 from rag_router.rag.pipeline import RAGPipeline
 from rag_router.schemas import ModelTier
 
@@ -81,7 +81,12 @@ def test_contains_fact(answer: str, fact: str, expected: bool) -> None:
         (CHAT, "Hello! How can I help?", 1.0),
         (CHAT, "The context does not contain an answer.", None),
         (_hotpot("yes"), "Yes, both were American.", 1.0),
-        (_hotpot("yes"), "No, only one was.", 0.0),
+        (_hotpot("yes"), "No, only one was.", None),
+        (_hotpot("yes"), "Yes, the first was, but the second was not.", None),
+        (_hotpot("no"), "No, only one was American.", None),
+        (_hotpot("no"), "No, they were not.", 1.0),
+        # Saved v1 answer that the old rule failed for opening with "Yes"
+        (_hotpot("no"), "Yes, Skin Yard was from the U.S., but Ostava was not.", None),
         (_hotpot("yes"), "Both were American.", None),
     ],
 )
@@ -383,3 +388,62 @@ def test_answers_named_in_the_question_go_to_the_judge() -> None:
     (item,) = parse_nexus_queries("R|a-1|Which is older, Alpha or Beta?|Alpha.|Alpha")
     assert rule_score(item, "Beta is older than Alpha. [a-1]") is None
     assert rule_score(item, "Alpha is older. [a-1]") is None
+
+
+def test_sla_credit_reference_uses_the_discounted_fee() -> None:
+    items = read_jsonl(REPO / "data" / "benchmark" / "queries.jsonl", BenchmarkItem)
+    (item,) = [i for i in items if i.query_id == "single-doc-e4498347"]
+    assert item.reference_answer.startswith("$475.")  # 25% of $2,000 less the 5% discount
+
+
+JUDGE = "openrouter/vendor/independent-judge"
+
+
+def _judge_with(pipeline: RAGPipeline, run_dir: Path, judge: str | None) -> FakeGroq:
+    pipeline.settings.judge_model = judge
+    pipeline.settings.openrouter_api_key = "sk-or-test"
+    fake = FakeGroq()
+    with patch("litellm.completion", fake):
+        assert LabelingRunner(pipeline, run_dir, index_key="k").run([FAQ]).complete
+    return fake
+
+
+def test_a_separate_judge_grades_without_answering(pipeline: RAGPipeline, tmp_path: Path) -> None:
+    first = _judge_with(pipeline, tmp_path / "r", JUDGE)
+    assert first.calls.count(JUDGE) == 1
+    assert first.calls.count(pipeline.settings.tier_top_model) == 1
+    saved = read_jsonl(tmp_path / "r" / "judgments.jsonl", Judgment)
+    assert {j.judge_model for j in saved} == {JUDGE}
+
+
+def test_changing_the_judge_regrades_but_keeps_every_verdict(
+    pipeline: RAGPipeline, tmp_path: Path
+) -> None:
+    top = pipeline.settings.tier_top_model
+    _judge_with(pipeline, tmp_path / "r", JUDGE)
+    assert _judge_with(pipeline, tmp_path / "r", None).calls == [top]
+    assert _judge_with(pipeline, tmp_path / "r", JUDGE).calls == []
+
+
+def test_judge_has_its_own_rate_limit(pipeline: RAGPipeline, tmp_path: Path) -> None:
+    settings = pipeline.settings
+    settings.judge_model, settings.judge_tokens_per_minute = JUDGE, 50
+    settings.judge_requests_per_minute = 1
+    pacer = LabelingRunner(pipeline, tmp_path / "r", index_key="k").pacer
+    pacer.record(JUDGE, 1)
+    pacer.record(settings.tier_top_model, 1)
+    assert pacer.delay(JUDGE, 1) > 0
+    assert pacer.delay(settings.tier_top_model, 1) == 0.0
+
+
+@pytest.mark.parametrize(
+    ("judge", "tested"),
+    [
+        (None, True),
+        ("groq/openai/gpt-oss-120b", True),
+        ("openrouter/openai/gpt-oss-20b:free", True),
+        (JUDGE, False),
+    ],
+)
+def test_judge_that_is_also_tested_is_detected(judge: str | None, tested: bool) -> None:
+    assert Settings(judge_model=judge).judge_is_tested() is tested

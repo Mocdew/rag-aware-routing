@@ -38,7 +38,7 @@ M|3|Our endpoint was down for three days and is now marked degraded. Did we lose
 E|1|What monthly uptime does the Enterprise SLA guarantee?|99.95%.|99.95
 E|3|How many days do I have to submit an SLA credit claim?|30 days after incident resolution.|30
 E|2|What credit applies when Enterprise uptime falls below 95.0%?|A 50% monthly invoice credit.|50
-M|2|An Enterprise customer paying $2,000 a month had 98.7% uptime. How much credit do they qualify for?|$500. Uptime below 99.0% (but not below 95.0%) qualifies for a 25% credit, and 25% of $2,000 is $500.
+M|2|An Enterprise customer paying $2,000 a month had 98.7% uptime. How much credit do they qualify for?|$475. Uptime below 99.0% (but not below 95.0%) qualifies for a 25% credit. Credits apply to the discounted fee: a $2,000 list fee gets 5% off, which leaves $1,900, and 25% of that is $475.
 M|1|We are on Pro and uptime last month was 99.5%. Was the target missed, and do we get money back?|The 99.9% Pro target was missed, but Pro workspaces get no financial credits.
 M|3|Maintenance announced one day in advance took the API down for an hour. Does the scheduled maintenance exclusion apply?|No. The exclusion only covers scheduled maintenance announced 72 hours in advance, so one day of notice does not meet it.
 M|1|For one minute, 3% of our valid requests returned HTTP 503. Does that minute count as downtime under the SLA?|No. Downtime counts only 1-minute intervals where the 502/503/504 error rate exceeds 5% of valid traffic.

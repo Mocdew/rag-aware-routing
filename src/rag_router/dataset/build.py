@@ -13,6 +13,9 @@ from rag_router.jsonl import read_jsonl, write_jsonl
 from rag_router.schemas import Document
 
 HOTPOT_COUNT = 56
+# v1 is the published prototype and is never written to again. New labels go to v2.
+RunName = Literal["v1", "v2"]
+RUN_DIRS: dict[RunName, str] = {"v1": "live", "v2": "v2"}
 ROW_KINDS = {
     "C": QueryKind.CHITCHAT,
     "E": QueryKind.FAQ,
@@ -54,13 +57,13 @@ class BenchmarkPaths:
     def queries(self) -> Path:
         return self.root / "queries.jsonl"
 
-    @property
-    def results(self) -> Path:
-        return self.root / "results"
+    def results(self, run: RunName = "v1", *, dry_run: bool = False) -> Path:
+        base = self.root / "results"
+        return base if dry_run or run == "v1" else base / run
 
-    def runs(self, *, dry_run: bool) -> Path:
-        """Dry-run outputs never share a directory with real completions."""
-        return self.root / "runs" / ("dry-run" if dry_run else "live")
+    def runs(self, run: RunName = "v1", *, dry_run: bool = False) -> Path:
+        """Dry runs never share a directory with real answers, nor one live run with another."""
+        return self.root / "runs" / ("dry-run" if dry_run else RUN_DIRS[run])
 
 
 def parse_nexus_queries(

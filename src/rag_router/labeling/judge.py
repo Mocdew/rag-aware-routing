@@ -11,10 +11,9 @@ from rag_router.dataset.schemas import BenchmarkItem, QueryKind
 from rag_router.dataset.split import stable_hash
 from rag_router.schemas import ModelTier, RetrievalResult
 
-JUDGE_MAX_TOKENS = 1536
 JUDGE_SYSTEM_PROMPT = """You grade answers produced by a retrieval-augmented assistant.
-The assistant was told to answer ONLY from the retrieved context, and to say what is missing \
-when the context is insufficient. Grade every answer independently on two scales, using only the \
+The assistant was told to answer factual questions ONLY from the retrieved context, to say what \
+is missing when the context is insufficient, and to reply naturally to small talk. Grade every answer independently on two scales, using only the \
 values 0, 0.25, 0.5, 0.75 or 1:
 
 correctness - agreement with the reference answer:
@@ -28,6 +27,9 @@ faithfulness - support for the answer's factual claims in the retrieved context:
   0.5  some claims are unsupported
   0    the main claims are unsupported or contradict the context
 
+Grade what the whole answer says, not its opening word. "Yes, A was, but B was not" agrees with a \
+reference of "no" to "Were both A and B...?". An opening "Yes" or "No" that the rest of the answer \
+clearly corrects is at most a minor imprecision.
 If the question is marked UNANSWERABLE, correctness is 1 only when the answer clearly says the \
 information is unavailable and does not supply an answer anyway; otherwise it is 0.
 If the question is marked CONVERSATIONAL, correctness is 1 for a natural, polite reply that \
