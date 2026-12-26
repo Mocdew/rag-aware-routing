@@ -97,7 +97,14 @@ interface CascadeTrace {
   interrupted_by: string | null;
 }
 
-type RouterChoice = "rag-heuristic" | "query-only" | "fixed" | "cascade";
+type RouterChoice =
+  | "rag-heuristic"
+  | "query-only"
+  | "v1"
+  | "v2"
+  | "v3"
+  | "fixed"
+  | "cascade";
 
 interface SingleQueryResult {
   query: string;
@@ -118,6 +125,7 @@ interface SingleQueryResult {
     savings_vs_top_pct: number;
   };
   cascade: CascadeTrace | null;
+  warnings: string[];
 }
 
 interface CompareTiersResult {
@@ -176,6 +184,18 @@ const PRESETS = [
       "Does the Python SDK reuse the same Idempotency-Key when retrying HTTP 503 region_isolated?",
   },
 ];
+
+// FastAPI sends a string for its own errors and a list for invalid fields.
+async function errorMessage(res: Response): Promise<string> {
+  const detail = (await res.json().catch(() => null))?.detail;
+  if (typeof detail === "string") return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((d) => `${d.loc?.at(-1) ?? "request"}: ${d.msg}`)
+      .join("; ");
+  }
+  return `HTTP ${res.status}`;
+}
 
 function cascadeSavings(pct: number): string {
   return pct < 0
@@ -266,13 +286,13 @@ export default function PlaygroundPage() {
             router: routerChoice,
             tier: fixedTier,
             cascade_threshold: cascadeThreshold,
-            top_k: 5,
+            // v3 was trained on the top 8 results
+            top_k: routerChoice === "v3" ? 8 : 5,
             dry_run: dryRun,
           }),
         });
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || `HTTP ${res.status}`);
+          throw new Error(await errorMessage(res));
         }
         const data: SingleQueryResult = await res.json();
         setSingleResult(data);
@@ -287,8 +307,7 @@ export default function PlaygroundPage() {
           }),
         });
         if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          throw new Error(err.detail || `HTTP ${res.status}`);
+          throw new Error(await errorMessage(res));
         }
         const data: CompareTiersResult = await res.json();
         setCompareResult(data);
@@ -418,8 +437,11 @@ export default function PlaygroundPage() {
                     }
                     className="rounded-lg border border-line bg-paper px-2.5 py-1.5 text-ink"
                   >
-                    <option value="rag-heuristic">RAG-aware (13 signals)</option>
-                    <option value="query-only">Query-only (retrieval-blind)</option>
+                    <option value="rag-heuristic">RAG-aware rules (13 signals)</option>
+                    <option value="query-only">Query-only rules (retrieval-blind)</option>
+                    <option value="v1">v1 (benchmarked rules)</option>
+                    <option value="v2">v2 (trained, question only)</option>
+                    <option value="v3">v3 (trained, with retrieval)</option>
                     <option value="fixed">Pinned fixed tier</option>
                     <option value="cascade">Cascade (cheap first)</option>
                   </select>
@@ -501,7 +523,7 @@ export default function PlaygroundPage() {
       {activeDecisions && (
         <section className="mt-10 border-t border-line pt-8">
           <h2 className="text-[18px] font-semibold text-ink">
-            Pre-generation router comparison
+            What the hand-written rules would pick
           </h2>
           <div className="mt-4 grid gap-6 md:grid-cols-2">
             {Object.entries(activeDecisions).map(([rName, dec]) => {
@@ -521,7 +543,7 @@ export default function PlaygroundPage() {
                         size={16}
                       />
                       <span>
-                        {isRag ? "RAG-aware router" : "Query-only baseline"}
+                        {isRag ? "RAG-aware rules" : "Query-only rules"}
                       </span>
                     </div>
                     <p className="text-[13.5px] leading-relaxed text-muted">
@@ -552,6 +574,14 @@ export default function PlaygroundPage() {
       {/* Mode 1 Output: Single Routed Execution Trace */}
       {mode === "route" && singleResult && (
         <section className="mt-10 space-y-8">
+          {singleResult.warnings.map((warning) => (
+            <p
+              key={warning}
+              className="rounded-lg bg-wash px-4 py-3 text-[14px] leading-relaxed text-muted"
+            >
+              {warning}
+            </p>
+          ))}
           <ol className="min-w-0 overflow-hidden rounded-xl border border-line bg-paper">
             <li className="grid grid-cols-[28px_minmax(0,1fr)] gap-y-1 px-5 py-4 sm:grid-cols-[40px_minmax(0,1fr)_auto] sm:items-baseline sm:gap-x-4 sm:px-6">
               <span className="font-mono text-[14px] text-faint">1</span>

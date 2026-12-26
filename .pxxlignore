@@ -1,0 +1,33 @@
+# Used by `pxxl deploy` only (.gitignore syntax). The Pxxl CLI may overwrite this file with its defaults.
+.git
+.claude
+.config/pxxl
+.pxxlignore
+.vercel
+.DS_Store
+
+# Secrets
+.env
+.env.*
+
+# Pxxl would apply Vercel's rewrites to the container, which breaks /api
+vercel.json
+
+# Local and generated files
+*.log
+*.py[cod]
+__pycache__
+.venv
+venv
+.pytest_cache
+.ruff_cache
+logs
+artifacts
+data/index
+data/benchmark/runs
+data/benchmark/sources
+node_modules
+.next
+web/out
+*.tsbuildinfo
+pxxl-source.zip

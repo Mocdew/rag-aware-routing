@@ -107,7 +107,37 @@ npm run dev
 ```
 Benchmark results on the site come only from `data/benchmark/results/report.json`, written by `rag-router evaluate`, and from `frontier.json` and `frontier.svg` in the same folder, written by `rag-router frontier`. Until those files exist the site says there are no results; simulated reports are rejected.
 
-### 7. Run tests & linter
+### 7. Use the gateway API
+With the gateway from step 6 running:
+```bash
+curl -s http://127.0.0.1:8000/api/query \
+  -H "Content-Type: application/json" \
+  -d '{"query": "What is the Pro plan rate limit?", "router": "v3", "top_k": 8, "dry_run": true}'
+```
+
+| Endpoint | Purpose |
+| :--- | :--- |
+| `POST /api/query` | Retrieve, route and answer one question |
+| `POST /api/compare` | Answer with all three tiers |
+| `POST /api/retrieve` | Retrieved text and signals only, no LLM call |
+| `GET /api/routers` | Which routers work on this server, and why not if one doesn't |
+| `GET /api/health`, `/api/tiers`, `/api/logs` | Status, model prices and recent costs |
+
+- **Routers:** `rag-heuristic` (default), `query-only`, `fixed` (with `tier`), `v1`, `v2`, `v3` and `cascade` (with `cascade_threshold`).
+- **Dry run:** without `dry_run`, the gateway makes live calls if it has a key and LiteLLM installed, and simulates answers otherwise.
+- **`v3`:** it was trained on `fastembed` scores with `top_k` 8. With other settings the response includes a warning.
+- **Errors:** invalid or misspelled fields return 422, a missing key 400, a used-up quota or rate limit 429, a failed model call 502, and an unavailable router 503.
+
+Interactive docs are at `/docs`. The API has no login or rate limit, so read the [deployment guide](docs/deployment.md) before putting a key on a public server.
+
+### 8. Run in Docker
+```bash
+docker build -t rag-router .
+docker run --rm -p 8000:8000 rag-router
+```
+This should serve the API and the site at http://localhost:8000 with simulated answers. The image has not been run end to end yet. The [deployment guide](docs/deployment.md) covers live keys and hosting.
+
+### 9. Run tests & linter
 ```bash
 uv run pytest
 uv run ruff check .
@@ -129,6 +159,8 @@ uv run ruff check .
 - **Resuming:** answers and judgments are cached in `data/benchmark/runs/live/` as they arrive, so rerunning `label` never pays twice for the same prompt.
 
 ### Prototype results
+
+The [benchmark write-up](docs/benchmark.md) explains these results in full.
 
 35 held-out test queries, from [report.md](data/benchmark/results/report.md):
 
@@ -195,9 +227,9 @@ HotpotQA (Yang et al., 2018) is licensed under CC BY-SA 4.0; the subset in `data
 
 ## 4-Week Roadmap
 - [x] **Week 1 — Foundation:** Repo structure, FAISS RAG pipeline, retrieval-quality feature extraction, 3-tier LiteLLM/Groq gateway, JSONL cost logger, CLI, and unit tests.
-- [ ] **Week 2 — Dataset & Learned Routers:** 300–500 query benchmark (easy / single-doc / multi-hop HotpotQA + synthetic corpus queries), oracle tier labeling via LLM judge, Router v1 (rules), Router v2 (TF-IDF/embeddings + Logistic Regression), Router v3 (RAG-aware classifier).
-- [ ] **Week 3 — 3-Tier Cascade & Cost-Quality Frontier (code complete, results pending labeling):** Confidence/faithfulness checker for `cheap -> mid -> top` escalation, threshold sweep across 5 strategies, and Pareto cost-vs-quality frontier chart.
-- [ ] **Week 4 — Ship:** FastAPI gateway endpoint, Dockerfile, deployment, and benchmark write-up.
+- [x] **Week 2 — Dataset & Learned Routers (prototype, 111 of 467 queries labeled):** 300–500 query benchmark (easy / single-doc / multi-hop HotpotQA + synthetic corpus queries), oracle tier labeling via LLM judge, Router v1 (rules), Router v2 (TF-IDF/embeddings + Logistic Regression), Router v3 (RAG-aware classifier).
+- [x] **Week 3 — 3-Tier Cascade & Cost-Quality Frontier (prototype results):** Confidence/faithfulness checker for `cheap -> mid -> top` escalation, threshold sweep across 5 strategies, and Pareto cost-vs-quality frontier chart.
+- [ ] **Week 4 — Ship (container test and hosting left):** FastAPI gateway endpoint for every router and the cascade, Dockerfile, [deployment guide](docs/deployment.md), and [benchmark write-up](docs/benchmark.md). The site runs on Vercel. The container image has not been run or deployed yet.
 
 ## License
 

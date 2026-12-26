@@ -17,3 +17,10 @@ web/*.tsbuildinfo
 # The function installs the slimmer api/requirements.txt instead
 pyproject.toml
 uv.lock
+
+# Container hosting only; Vercel does not use these
+Dockerfile
+.dockerignore
+.pxxlignore
+pxxl.toml
+docs

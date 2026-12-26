@@ -66,6 +66,7 @@ class Settings(BaseSettings):
     cost_log_path: Path = Path("logs/cost_log.jsonl")
     vector_index_dir: Path = Path("data/index")
     corpus_path: Path = Path("data/sample_corpus/corpus.jsonl")
+    models_dir: Path = Path("data/models")  # Trained routers v2 and v3, used by the HTTP API
 
     def has_valid_groq_key(self) -> bool:
         key = (self.groq_api_key or "").strip()
