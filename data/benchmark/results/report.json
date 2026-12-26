@@ -1,0 +1,656 @@
+{
+  "dry_run": false,
+  "test_queries_labeled": 35,
+  "test_queries_total": 140,
+  "unsolved_by_any_tier": 3,
+  "policies": [
+    {
+      "policy": "always-cheap",
+      "queries": 35,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8614,
+      "total_cost_usd": 0.0068340599999999994,
+      "cost_per_query_usd": 0.00019525885714285712,
+      "savings_vs_top_pct": 92.05,
+      "tier_share": {
+        "cheap": 1.0,
+        "mid": 0.0,
+        "top": 0.0
+      },
+      "oracle_macro_f1": 0.4615,
+      "oracle_accuracy": 0.8571
+    },
+    {
+      "policy": "always-mid",
+      "queries": 35,
+      "pass_rate": 0.8286,
+      "pass_rate_ci": [
+        0.6857,
+        0.9429
+      ],
+      "avg_quality": 0.9,
+      "total_cost_usd": 0.0211223,
+      "cost_per_query_usd": 0.0006034942857142857,
+      "savings_vs_top_pct": 75.44,
+      "tier_share": {
+        "cheap": 0.0,
+        "mid": 1.0,
+        "top": 0.0
+      },
+      "oracle_macro_f1": 0.125,
+      "oracle_accuracy": 0.1429
+    },
+    {
+      "policy": "always-top",
+      "queries": 35,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "total_cost_usd": 0.086002,
+      "cost_per_query_usd": 0.0024571999999999997,
+      "savings_vs_top_pct": 0.0,
+      "tier_share": {
+        "cheap": 0.0,
+        "mid": 0.0,
+        "top": 1.0
+      },
+      "oracle_macro_f1": 0.0,
+      "oracle_accuracy": 0.0
+    },
+    {
+      "policy": "router-v1-rules",
+      "queries": 35,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.8857
+      ],
+      "avg_quality": 0.8714,
+      "total_cost_usd": 0.02553302,
+      "cost_per_query_usd": 0.0007295148571428571,
+      "savings_vs_top_pct": 70.31,
+      "tier_share": {
+        "cheap": 0.3429,
+        "mid": 0.5429,
+        "top": 0.1143
+      },
+      "oracle_macro_f1": 0.2579,
+      "oracle_accuracy": 0.4
+    },
+    {
+      "policy": "router-v2-query-ml",
+      "queries": 35,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "total_cost_usd": 0.01660296,
+      "cost_per_query_usd": 0.0004743702857142857,
+      "savings_vs_top_pct": 80.69,
+      "tier_share": {
+        "cheap": 0.4,
+        "mid": 0.6,
+        "top": 0.0
+      },
+      "oracle_macro_f1": 0.4493,
+      "oracle_accuracy": 0.4857
+    },
+    {
+      "policy": "router-v3-rag-aware",
+      "queries": 35,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "total_cost_usd": 0.01607988,
+      "cost_per_query_usd": 0.0004594251428571429,
+      "savings_vs_top_pct": 81.3,
+      "tier_share": {
+        "cheap": 0.4571,
+        "mid": 0.5429,
+        "top": 0.0
+      },
+      "oracle_macro_f1": 0.4928,
+      "oracle_accuracy": 0.5429
+    },
+    {
+      "policy": "oracle",
+      "queries": 35,
+      "pass_rate": 0.9143,
+      "pass_rate_ci": [
+        0.8,
+        1.0
+      ],
+      "avg_quality": 0.9471,
+      "total_cost_usd": 0.00960648,
+      "cost_per_query_usd": 0.00027447085714285715,
+      "savings_vs_top_pct": 88.83,
+      "tier_share": {
+        "cheap": 0.8571,
+        "mid": 0.1429,
+        "top": 0.0
+      },
+      "oracle_macro_f1": 1.0,
+      "oracle_accuracy": 1.0
+    }
+  ],
+  "by_source": {
+    "hotpotqa": [
+      {
+        "policy": "always-cheap",
+        "queries": 4,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.00056366,
+        "cost_per_query_usd": 0.000140915,
+        "savings_vs_top_pct": 92.14,
+        "tier_share": {
+          "cheap": 1.0,
+          "mid": 0.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 1.0,
+        "oracle_accuracy": 1.0
+      },
+      {
+        "policy": "always-mid",
+        "queries": 4,
+        "pass_rate": 0.75,
+        "pass_rate_ci": [
+          0.25,
+          1.0
+        ],
+        "avg_quality": 0.875,
+        "total_cost_usd": 0.0015688,
+        "cost_per_query_usd": 0.0003922,
+        "savings_vs_top_pct": 78.13,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 1.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "always-top",
+        "queries": 4,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.007174,
+        "cost_per_query_usd": 0.0017935,
+        "savings_vs_top_pct": 0.0,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 0.0,
+          "top": 1.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "router-v1-rules",
+        "queries": 4,
+        "pass_rate": 0.75,
+        "pass_rate_ci": [
+          0.25,
+          1.0
+        ],
+        "avg_quality": 0.875,
+        "total_cost_usd": 0.0015688,
+        "cost_per_query_usd": 0.0003922,
+        "savings_vs_top_pct": 78.13,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 1.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "router-v2-query-ml",
+        "queries": 4,
+        "pass_rate": 0.75,
+        "pass_rate_ci": [
+          0.25,
+          1.0
+        ],
+        "avg_quality": 0.875,
+        "total_cost_usd": 0.00127606,
+        "cost_per_query_usd": 0.000319015,
+        "savings_vs_top_pct": 82.21,
+        "tier_share": {
+          "cheap": 0.25,
+          "mid": 0.75,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.2,
+        "oracle_accuracy": 0.25
+      },
+      {
+        "policy": "router-v3-rag-aware",
+        "queries": 4,
+        "pass_rate": 0.75,
+        "pass_rate_ci": [
+          0.25,
+          1.0
+        ],
+        "avg_quality": 0.875,
+        "total_cost_usd": 0.00106,
+        "cost_per_query_usd": 0.000265,
+        "savings_vs_top_pct": 85.22,
+        "tier_share": {
+          "cheap": 0.5,
+          "mid": 0.5,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.3333,
+        "oracle_accuracy": 0.5
+      },
+      {
+        "policy": "oracle",
+        "queries": 4,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.00056366,
+        "cost_per_query_usd": 0.000140915,
+        "savings_vs_top_pct": 92.14,
+        "tier_share": {
+          "cheap": 1.0,
+          "mid": 0.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 1.0,
+        "oracle_accuracy": 1.0
+      }
+    ],
+    "nexus": [
+      {
+        "policy": "always-cheap",
+        "queries": 29,
+        "pass_rate": 0.7241,
+        "pass_rate_ci": [
+          0.5517,
+          0.8621
+        ],
+        "avg_quality": 0.8328,
+        "total_cost_usd": 0.00580958,
+        "cost_per_query_usd": 0.00020033034482758622,
+        "savings_vs_top_pct": 91.95,
+        "tier_share": {
+          "cheap": 1.0,
+          "mid": 0.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.4528,
+        "oracle_accuracy": 0.8276
+      },
+      {
+        "policy": "always-mid",
+        "queries": 29,
+        "pass_rate": 0.8276,
+        "pass_rate_ci": [
+          0.6897,
+          0.9655
+        ],
+        "avg_quality": 0.8966,
+        "total_cost_usd": 0.017903699999999998,
+        "cost_per_query_usd": 0.0006173689655172413,
+        "savings_vs_top_pct": 75.19,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 1.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.1471,
+        "oracle_accuracy": 0.1724
+      },
+      {
+        "policy": "always-top",
+        "queries": 29,
+        "pass_rate": 0.7241,
+        "pass_rate_ci": [
+          0.5517,
+          0.8966
+        ],
+        "avg_quality": 0.8414,
+        "total_cost_usd": 0.072173,
+        "cost_per_query_usd": 0.0024887241379310345,
+        "savings_vs_top_pct": 0.0,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 0.0,
+          "top": 1.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "router-v1-rules",
+        "queries": 29,
+        "pass_rate": 0.7586,
+        "pass_rate_ci": [
+          0.6207,
+          0.8966
+        ],
+        "avg_quality": 0.8621,
+        "total_cost_usd": 0.02231442,
+        "cost_per_query_usd": 0.0007694627586206898,
+        "savings_vs_top_pct": 69.08,
+        "tier_share": {
+          "cheap": 0.4138,
+          "mid": 0.4483,
+          "top": 0.1379
+        },
+        "oracle_macro_f1": 0.3148,
+        "oracle_accuracy": 0.4828
+      },
+      {
+        "policy": "router-v2-query-ml",
+        "queries": 29,
+        "pass_rate": 0.7931,
+        "pass_rate_ci": [
+          0.6207,
+          0.931
+        ],
+        "avg_quality": 0.8793,
+        "total_cost_usd": 0.0136771,
+        "cost_per_query_usd": 0.00047162413793103446,
+        "savings_vs_top_pct": 81.05,
+        "tier_share": {
+          "cheap": 0.4483,
+          "mid": 0.5517,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.5148,
+        "oracle_accuracy": 0.5517
+      },
+      {
+        "policy": "router-v3-rag-aware",
+        "queries": 29,
+        "pass_rate": 0.7931,
+        "pass_rate_ci": [
+          0.6207,
+          0.931
+        ],
+        "avg_quality": 0.8793,
+        "total_cost_usd": 0.01337008,
+        "cost_per_query_usd": 0.00046103724137931034,
+        "savings_vs_top_pct": 81.47,
+        "tier_share": {
+          "cheap": 0.4828,
+          "mid": 0.5172,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.5421,
+        "oracle_accuracy": 0.5862
+      },
+      {
+        "policy": "oracle",
+        "queries": 29,
+        "pass_rate": 0.8966,
+        "pass_rate_ci": [
+          0.7586,
+          1.0
+        ],
+        "avg_quality": 0.9362,
+        "total_cost_usd": 0.008582,
+        "cost_per_query_usd": 0.0002959310344827586,
+        "savings_vs_top_pct": 88.11,
+        "tier_share": {
+          "cheap": 0.8276,
+          "mid": 0.1724,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 1.0,
+        "oracle_accuracy": 1.0
+      }
+    ],
+    "nexus-hard": [
+      {
+        "policy": "always-cheap",
+        "queries": 2,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.00046081999999999997,
+        "cost_per_query_usd": 0.00023040999999999998,
+        "savings_vs_top_pct": 93.08,
+        "tier_share": {
+          "cheap": 1.0,
+          "mid": 0.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 1.0,
+        "oracle_accuracy": 1.0
+      },
+      {
+        "policy": "always-mid",
+        "queries": 2,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.0016498,
+        "cost_per_query_usd": 0.0008249,
+        "savings_vs_top_pct": 75.21,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 1.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "always-top",
+        "queries": 2,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.006655,
+        "cost_per_query_usd": 0.0033275,
+        "savings_vs_top_pct": 0.0,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 0.0,
+          "top": 1.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "router-v1-rules",
+        "queries": 2,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.0016498,
+        "cost_per_query_usd": 0.0008249,
+        "savings_vs_top_pct": 75.21,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 1.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "router-v2-query-ml",
+        "queries": 2,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.0016498,
+        "cost_per_query_usd": 0.0008249,
+        "savings_vs_top_pct": 75.21,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 1.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "router-v3-rag-aware",
+        "queries": 2,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.0016498,
+        "cost_per_query_usd": 0.0008249,
+        "savings_vs_top_pct": 75.21,
+        "tier_share": {
+          "cheap": 0.0,
+          "mid": 1.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 0.0,
+        "oracle_accuracy": 0.0
+      },
+      {
+        "policy": "oracle",
+        "queries": 2,
+        "pass_rate": 1.0,
+        "pass_rate_ci": [
+          1.0,
+          1.0
+        ],
+        "avg_quality": 1.0,
+        "total_cost_usd": 0.00046081999999999997,
+        "cost_per_query_usd": 0.00023040999999999998,
+        "savings_vs_top_pct": 93.08,
+        "tier_share": {
+          "cheap": 1.0,
+          "mid": 0.0,
+          "top": 0.0
+        },
+        "oracle_macro_f1": 1.0,
+        "oracle_accuracy": 1.0
+      }
+    ]
+  },
+  "v3_vs_v2": {
+    "candidate": "router-v3-rag-aware",
+    "baseline": "router-v2-query-ml",
+    "pass_rate_diff": 0.0,
+    "pass_rate_ci": [
+      0.0,
+      0.0
+    ],
+    "cost_diff_pct": -3.15,
+    "cost_diff_ci": [
+      -8.6,
+      0.0
+    ]
+  },
+  "v3_model_family": "random_forest",
+  "ablation": {
+    "query only": {
+      "log_loss": 0.8595,
+      "macro_f1": 0.3626,
+      "accuracy": 0.5789,
+      "utility": 0.8533,
+      "threshold": 0.9
+    },
+    "query + scores": {
+      "log_loss": 0.8645,
+      "macro_f1": 0.3485,
+      "accuracy": 0.5526,
+      "utility": 0.8524,
+      "threshold": 0.9
+    },
+    "query + dispersion": {
+      "log_loss": 0.86,
+      "macro_f1": 0.3767,
+      "accuracy": 0.6053,
+      "utility": 0.8545,
+      "threshold": 0.9
+    },
+    "retrieval only": {
+      "log_loss": 0.9281,
+      "macro_f1": 0.2324,
+      "accuracy": 0.3553,
+      "utility": 0.8222,
+      "threshold": 0.9
+    },
+    "all features": {
+      "log_loss": 0.8662,
+      "macro_f1": 0.3503,
+      "accuracy": 0.5658,
+      "utility": 0.8406,
+      "threshold": 0.9
+    }
+  },
+  "permutation_importance": {
+    "v2_p_mid": 0.0134,
+    "lex_comma_count": 0.01059,
+    "v2_p_cheap": 0.0103,
+    "query_word_count": 0.00506,
+    "lex_word_count": 0.00293,
+    "query_char_len": 0.00263,
+    "lex_comparisons": 0.001,
+    "mean_topk_score": 0.00081,
+    "top1_score": 0.00067,
+    "lex_question_words": 0.00051,
+    "doc_entropy": 0.00043,
+    "unique_doc_count": 0.00012,
+    "min_topk_score": 0.00007,
+    "lex_is_chitchat": 0.0,
+    "lex_conjunctions": -0.0,
+    "lex_sentence_count": -0.00032,
+    "doc_dispersion": -0.00043,
+    "score_gap_1_k": -0.00047,
+    "v2_p_top": -0.00066,
+    "lex_conditionals": -0.00083,
+    "lex_avg_word_len": -0.001,
+    "std_topk_score": -0.00168,
+    "score_entropy": -0.00202,
+    "context_token_estimate": -0.00215,
+    "lex_digit_tokens": -0.00216,
+    "score_gap_1_2": -0.00323
+  }
+}

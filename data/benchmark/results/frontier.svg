@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 540" width="100%" role="img" aria-labelledby="frontier-title frontier-desc" font-size="12" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title id="frontier-title">Cost vs quality by routing strategy</title>
+<desc id="frontier-desc">Pass rate against cost per query in US dollars on 35 of 140 test queries. Always cheap: 77.1% at $0.000195. Always mid: 82.9% at $0.000603. Always top: 77.1% at $0.002457. Router v1: 77.1% at $0.000730. Router v2 @ 0.90: 80.0% at $0.000474. Router v3 @ 0.90: 80.0% at $0.000459. Cascade @ 0.15: 77.1% at $0.000195.</desc>
+<rect width="760" height="540" fill="var(--paper,#ffffff)"/>
+<text x="64.0" y="28.0" fill="var(--ink,#121417)" font-size="17" font-weight="600">Cost vs quality by routing strategy</text>
+<text x="64.0" y="48.0" fill="var(--muted,#555b63)" >35 of 140 test queries. Lines sweep a threshold; large markers were set without test data.</text>
+<path d="M64 480.0H726" stroke="var(--line,#e3e5e8)"/>
+<text x="56.0" y="484.0" fill="var(--muted,#555b63)" text-anchor="end">70%</text>
+<path d="M64 417.3H726" stroke="var(--line,#e3e5e8)"/>
+<text x="56.0" y="421.3" fill="var(--muted,#555b63)" text-anchor="end">72.5%</text>
+<path d="M64 354.7H726" stroke="var(--line,#e3e5e8)"/>
+<text x="56.0" y="358.7" fill="var(--muted,#555b63)" text-anchor="end">75%</text>
+<path d="M64 292.0H726" stroke="var(--line,#e3e5e8)"/>
+<text x="56.0" y="296.0" fill="var(--muted,#555b63)" text-anchor="end">77.5%</text>
+<path d="M64 229.3H726" stroke="var(--line,#e3e5e8)"/>
+<text x="56.0" y="233.3" fill="var(--muted,#555b63)" text-anchor="end">80%</text>
+<path d="M64 166.7H726" stroke="var(--line,#e3e5e8)"/>
+<text x="56.0" y="170.7" fill="var(--muted,#555b63)" text-anchor="end">82.5%</text>
+<path d="M64 104.0H726" stroke="var(--line,#e3e5e8)"/>
+<text x="56.0" y="108.0" fill="var(--muted,#555b63)" text-anchor="end">85%</text>
+<path d="M64.0 480v5" stroke="var(--muted,#555b63)"/>
+<text x="64.0" y="499.0" fill="var(--muted,#555b63)" text-anchor="middle">$0.0000</text>
+<path d="M174.3 480v5" stroke="var(--muted,#555b63)"/>
+<text x="174.3" y="499.0" fill="var(--muted,#555b63)" text-anchor="middle">$0.0005</text>
+<path d="M284.7 480v5" stroke="var(--muted,#555b63)"/>
+<text x="284.7" y="499.0" fill="var(--muted,#555b63)" text-anchor="middle">$0.0010</text>
+<path d="M395.0 480v5" stroke="var(--muted,#555b63)"/>
+<text x="395.0" y="499.0" fill="var(--muted,#555b63)" text-anchor="middle">$0.0015</text>
+<path d="M505.3 480v5" stroke="var(--muted,#555b63)"/>
+<text x="505.3" y="499.0" fill="var(--muted,#555b63)" text-anchor="middle">$0.0020</text>
+<path d="M615.7 480v5" stroke="var(--muted,#555b63)"/>
+<text x="615.7" y="499.0" fill="var(--muted,#555b63)" text-anchor="middle">$0.0025</text>
+<path d="M726.0 480v5" stroke="var(--muted,#555b63)"/>
+<text x="726.0" y="499.0" fill="var(--muted,#555b63)" text-anchor="middle">$0.0030</text>
+<path d="M64 480H726" stroke="var(--muted,#555b63)"/>
+<text x="395.0" y="524.0" fill="var(--muted,#555b63)" text-anchor="middle">Cost per query (USD)</text>
+<text x="16.0" y="292.0" fill="var(--muted,#555b63)" text-anchor="middle" transform="rotate(-90 16 292)">Pass rate</text>
+<polygon points="75.2,65.8 75.2,74.2 66.8,74.2 66.8,65.8" fill="var(--muted,#555b63)"></polygon>
+<text x="84.0" y="74.0" fill="var(--muted,#555b63)" >Fixed tier</text>
+<polygon points="173.0,64.0 179.0,70.0 173.0,76.0 167.0,70.0" fill="#b87a00"></polygon>
+<text x="186.0" y="74.0" fill="var(--muted,#555b63)" >Router v1</text>
+<polygon points="268.4,64.0 273.6,73.0 263.2,73.0" fill="#2f7fe0"></polygon>
+<text x="281.4" y="74.0" fill="var(--muted,#555b63)" >Router v2</text>
+<polygon points="363.8,64.0 369.5,68.1 367.3,74.9 360.3,74.9 358.1,68.1" fill="#0a9b6b"></polygon>
+<text x="376.8" y="74.0" fill="var(--muted,#555b63)" >Router v3</text>
+<circle cx="459.2" cy="70.0" r="5" fill="#d6409f"></circle>
+<text x="472.2" y="74.0" fill="var(--muted,#555b63)" >Cascade</text>
+<path d="M533.4 73.0h8v-7h8" fill="none" stroke="var(--ink,#121417)" stroke-width="1.5" stroke-dasharray="4 2"/>
+<text x="554.4" y="74.0" fill="var(--muted,#555b63)" >Pareto frontier</text>
+<polyline points="107.1,301.0 111.2,229.3 112.6,157.6 117.2,229.3 119.5,229.3 122.5,157.6 130.4,157.6 149.0,229.3 168.7,229.3 192.9,157.6 606.2,301.0" fill="none" stroke="#2f7fe0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="107.1,297.4 110.2,302.8 104.0,302.8" fill="#2f7fe0"><title>Router v2 @ 0.00: 77.1% pass rate, $0.000195 per query</title></polygon>
+<polygon points="111.2,225.7 114.3,231.1 108.1,231.1" fill="#2f7fe0"><title>Router v2 @ 0.45: 80.0% pass rate, $0.000214 per query</title></polygon>
+<polygon points="112.6,154.0 115.7,159.4 109.5,159.4" fill="#2f7fe0"><title>Router v2 @ 0.60: 82.9% pass rate, $0.000220 per query</title></polygon>
+<polygon points="117.2,225.7 120.3,231.1 114.1,231.1" fill="#2f7fe0"><title>Router v2 @ 0.65: 80.0% pass rate, $0.000241 per query</title></polygon>
+<polygon points="119.5,225.7 122.6,231.1 116.4,231.1" fill="#2f7fe0"><title>Router v2 @ 0.70: 80.0% pass rate, $0.000252 per query</title></polygon>
+<polygon points="122.5,154.0 125.6,159.4 119.4,159.4" fill="#2f7fe0"><title>Router v2 @ 0.75: 82.9% pass rate, $0.000265 per query</title></polygon>
+<polygon points="130.4,154.0 133.5,159.4 127.3,159.4" fill="#2f7fe0"><title>Router v2 @ 0.80: 82.9% pass rate, $0.000301 per query</title></polygon>
+<polygon points="149.0,225.7 152.2,231.1 145.9,231.1" fill="#2f7fe0"><title>Router v2 @ 0.85: 80.0% pass rate, $0.000385 per query</title></polygon>
+<polygon points="192.9,154.0 196.0,159.4 189.8,159.4" fill="#2f7fe0"><title>Router v2 @ 0.95: 82.9% pass rate, $0.000584 per query</title></polygon>
+<polygon points="606.2,297.4 609.3,302.8 603.1,302.8" fill="#2f7fe0"><title>Router v2 @ 1.00: 77.1% pass rate, $0.002457 per query</title></polygon>
+<polyline points="107.1,301.0 116.1,301.0 146.0,301.0 153.2,229.3 155.1,229.3 161.2,229.3 165.4,229.3 177.2,229.3 578.9,301.0" fill="none" stroke="#0a9b6b" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<polygon points="107.1,297.4 110.5,299.9 109.2,303.9 105.0,303.9 103.7,299.9" fill="#0a9b6b"><title>Router v3 @ 0.00: 77.1% pass rate, $0.000195 per query</title></polygon>
+<polygon points="116.1,297.4 119.5,299.9 118.2,303.9 114.0,303.9 112.7,299.9" fill="#0a9b6b"><title>Router v3 @ 0.65: 77.1% pass rate, $0.000236 per query</title></polygon>
+<polygon points="146.0,297.4 149.4,299.9 148.1,303.9 143.9,303.9 142.6,299.9" fill="#0a9b6b"><title>Router v3 @ 0.70: 77.1% pass rate, $0.000372 per query</title></polygon>
+<polygon points="153.2,225.7 156.6,228.2 155.3,232.2 151.1,232.2 149.8,228.2" fill="#0a9b6b"><title>Router v3 @ 0.75: 80.0% pass rate, $0.000404 per query</title></polygon>
+<polygon points="155.1,225.7 158.5,228.2 157.2,232.2 152.9,232.2 151.6,228.2" fill="#0a9b6b"><title>Router v3 @ 0.80: 80.0% pass rate, $0.000413 per query</title></polygon>
+<polygon points="161.2,225.7 164.7,228.2 163.4,232.2 159.1,232.2 157.8,228.2" fill="#0a9b6b"><title>Router v3 @ 0.85: 80.0% pass rate, $0.000441 per query</title></polygon>
+<polygon points="177.2,225.7 180.6,228.2 179.3,232.2 175.1,232.2 173.8,228.2" fill="#0a9b6b"><title>Router v3 @ 0.95: 80.0% pass rate, $0.000513 per query</title></polygon>
+<polygon points="578.9,297.4 582.3,299.9 581.0,303.9 576.8,303.9 575.4,299.9" fill="#0a9b6b"><title>Router v3 @ 1.00: 77.1% pass rate, $0.002333 per query</title></polygon>
+<polyline points="107.1,301.0 107.1,301.0 140.0,372.5 193.9,372.5 261.6,372.5 350.2,301.0 508.8,301.0 659.4,301.0 710.6,301.0" fill="none" stroke="#d6409f" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="107.1" cy="301.0" r="3" fill="#d6409f"><title>Cascade @ 0.00: 77.1% pass rate, $0.000195 per query</title></circle>
+<circle cx="140.0" cy="372.5" r="3" fill="#d6409f"><title>Cascade @ 0.55: 74.3% pass rate, $0.000345 per query</title></circle>
+<circle cx="193.9" cy="372.5" r="3" fill="#d6409f"><title>Cascade @ 0.75: 74.3% pass rate, $0.000589 per query</title></circle>
+<circle cx="261.6" cy="372.5" r="3" fill="#d6409f"><title>Cascade @ 0.80: 74.3% pass rate, $0.000896 per query</title></circle>
+<circle cx="350.2" cy="301.0" r="3" fill="#d6409f"><title>Cascade @ 0.85: 77.1% pass rate, $0.001297 per query</title></circle>
+<circle cx="508.8" cy="301.0" r="3" fill="#d6409f"><title>Cascade @ 0.90: 77.1% pass rate, $0.002016 per query</title></circle>
+<circle cx="659.4" cy="301.0" r="3" fill="#d6409f"><title>Cascade @ 0.95: 77.1% pass rate, $0.002698 per query</title></circle>
+<circle cx="710.6" cy="301.0" r="3" fill="#d6409f"><title>Cascade @ 1.00: 77.1% pass rate, $0.002930 per query</title></circle>
+<polyline points="107.1,301.0 165.4,301.0 165.4,229.3 197.2,229.3 197.2,157.6" fill="none" stroke="var(--ink,#121417)" stroke-width="1.5" stroke-dasharray="6 4"/>
+<path d="M168.7 229.3L194.7 253.3" stroke="var(--muted,#555b63)"/>
+<polygon points="113.5,294.7 113.5,307.4 100.7,307.4 100.7,294.7" fill="var(--muted,#555b63)" stroke="var(--paper,#ffffff)" stroke-width="2"><title>Always cheap: 77.1% pass rate, $0.000195 per query</title></polygon>
+<polygon points="203.5,151.3 203.5,164.0 190.8,164.0 190.8,151.3" fill="var(--muted,#555b63)" stroke="var(--paper,#ffffff)" stroke-width="2"><title>Always mid: 82.9% pass rate, $0.000603 per query</title></polygon>
+<polygon points="612.6,294.7 612.6,307.4 599.9,307.4 599.9,294.7" fill="var(--muted,#555b63)" stroke="var(--paper,#ffffff)" stroke-width="2"><title>Always top: 77.1% pass rate, $0.002457 per query</title></polygon>
+<polygon points="225.0,292.0 234.0,301.0 225.0,310.0 216.0,301.0" fill="#b87a00" stroke="var(--paper,#ffffff)" stroke-width="2"><title>Router v1: 77.1% pass rate, $0.000730 per query</title></polygon>
+<polygon points="168.7,220.3 176.5,233.8 160.9,233.8" fill="#2f7fe0" stroke="var(--paper,#ffffff)" stroke-width="2"><title>Router v2 @ 0.90: 80.0% pass rate, $0.000474 per query</title></polygon>
+<polygon points="165.4,220.3 173.9,226.6 170.7,236.6 160.1,236.6 156.8,226.6" fill="#0a9b6b" stroke="var(--paper,#ffffff)" stroke-width="2"><title>Router v3 @ 0.90: 80.0% pass rate, $0.000459 per query</title></polygon>
+<circle cx="107.1" cy="301.0" r="7.5" fill="#d6409f" stroke="var(--paper,#ffffff)" stroke-width="2"><title>Cascade @ 0.15: 77.1% pass rate, $0.000195 per query</title></circle>
+<text x="158.7" y="322.0" fill="var(--ink,#121417)" text-anchor="middle" font-weight="600" stroke="var(--paper,#ffffff)" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Always cheap</text>
+<text x="197.2" y="144.6" fill="var(--ink,#121417)" text-anchor="middle" font-weight="600" stroke="var(--paper,#ffffff)" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Always mid</text>
+<text x="606.2" y="288.0" fill="var(--ink,#121417)" text-anchor="middle" font-weight="600" stroke="var(--paper,#ffffff)" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Always top</text>
+<text x="266.7" y="305.0" fill="var(--ink,#121417)" text-anchor="middle" font-weight="600" stroke="var(--paper,#ffffff)" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Router v1</text>
+<text x="247.5" y="264.3" fill="var(--ink,#121417)" text-anchor="middle" font-weight="600" stroke="var(--paper,#ffffff)" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Router v2 @ 0.90</text>
+<text x="230.2" y="216.3" fill="var(--ink,#121417)" text-anchor="middle" font-weight="600" stroke="var(--paper,#ffffff)" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Router v3 @ 0.90</text>
+<text x="165.3" y="288.0" fill="var(--ink,#121417)" text-anchor="middle" font-weight="600" stroke="var(--paper,#ffffff)" stroke-width="4" stroke-linejoin="round" paint-order="stroke">Cascade @ 0.15</text>
+</svg>

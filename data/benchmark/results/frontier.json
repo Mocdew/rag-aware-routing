@@ -1,0 +1,735 @@
+{
+  "dry_run": false,
+  "test_queries_labeled": 35,
+  "test_queries_total": 140,
+  "train_queries_labeled": 76,
+  "cost_weight": 0.3,
+  "points": [
+    {
+      "strategy": "fixed",
+      "label": "Always cheap",
+      "threshold": null,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8614,
+      "cost_per_query_usd": 0.0001952589,
+      "savings_vs_top_pct": 92.05,
+      "avg_latency_ms": 2650.88,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 1.0,
+        "mid": 0.0,
+        "top": 0.0
+      },
+      "on_frontier": true
+    },
+    {
+      "strategy": "fixed",
+      "label": "Always mid",
+      "threshold": null,
+      "tuned": false,
+      "pass_rate": 0.8286,
+      "pass_rate_ci": [
+        0.6857,
+        0.9429
+      ],
+      "avg_quality": 0.9,
+      "cost_per_query_usd": 0.0006034943,
+      "savings_vs_top_pct": 75.44,
+      "avg_latency_ms": 2874.04,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.0,
+        "mid": 1.0,
+        "top": 0.0
+      },
+      "on_frontier": true
+    },
+    {
+      "strategy": "fixed",
+      "label": "Always top",
+      "threshold": null,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.0024572,
+      "savings_vs_top_pct": 0.0,
+      "avg_latency_ms": 4472.16,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.0,
+        "mid": 0.0,
+        "top": 1.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v1-rules",
+      "label": "Router v1",
+      "threshold": null,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.8857
+      ],
+      "avg_quality": 0.8714,
+      "cost_per_query_usd": 0.0007295149,
+      "savings_vs_top_pct": 70.31,
+      "avg_latency_ms": 3456.86,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.3429,
+        "mid": 0.5429,
+        "top": 0.1143
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.00",
+      "threshold": 0.0,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8614,
+      "cost_per_query_usd": 0.0001952589,
+      "savings_vs_top_pct": 92.05,
+      "avg_latency_ms": 2650.88,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 1.0,
+        "mid": 0.0,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.45",
+      "threshold": 0.45,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.0002139811,
+      "savings_vs_top_pct": 91.29,
+      "avg_latency_ms": 2685.33,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.9714,
+        "mid": 0.0286,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.60",
+      "threshold": 0.6,
+      "tuned": false,
+      "pass_rate": 0.8286,
+      "pass_rate_ci": [
+        0.6857,
+        0.9429
+      ],
+      "avg_quality": 0.8829,
+      "cost_per_query_usd": 0.0002203394,
+      "savings_vs_top_pct": 91.03,
+      "avg_latency_ms": 2684.13,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.9429,
+        "mid": 0.0571,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.65",
+      "threshold": 0.65,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.0002410429,
+      "savings_vs_top_pct": 90.19,
+      "avg_latency_ms": 3161.01,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.8857,
+        "mid": 0.1143,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.70",
+      "threshold": 0.7,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.0002515806,
+      "savings_vs_top_pct": 89.76,
+      "avg_latency_ms": 3338.51,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.8571,
+        "mid": 0.1429,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.75",
+      "threshold": 0.75,
+      "tuned": false,
+      "pass_rate": 0.8286,
+      "pass_rate_ci": [
+        0.6857,
+        0.9429
+      ],
+      "avg_quality": 0.8971,
+      "cost_per_query_usd": 0.0002651554,
+      "savings_vs_top_pct": 89.21,
+      "avg_latency_ms": 3337.13,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.8286,
+        "mid": 0.1714,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.80",
+      "threshold": 0.8,
+      "tuned": false,
+      "pass_rate": 0.8286,
+      "pass_rate_ci": [
+        0.6857,
+        0.9429
+      ],
+      "avg_quality": 0.89,
+      "cost_per_query_usd": 0.0003008623,
+      "savings_vs_top_pct": 87.76,
+      "avg_latency_ms": 3353.04,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.7714,
+        "mid": 0.2286,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.85",
+      "threshold": 0.85,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8786,
+      "cost_per_query_usd": 0.0003853709,
+      "savings_vs_top_pct": 84.32,
+      "avg_latency_ms": 3875.15,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.6,
+        "mid": 0.4,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.90",
+      "threshold": 0.9,
+      "tuned": true,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "cost_per_query_usd": 0.0004743703,
+      "savings_vs_top_pct": 80.69,
+      "avg_latency_ms": 3888.2,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.4,
+        "mid": 0.6,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 0.95",
+      "threshold": 0.95,
+      "tuned": false,
+      "pass_rate": 0.8286,
+      "pass_rate_ci": [
+        0.6857,
+        0.9429
+      ],
+      "avg_quality": 0.9,
+      "cost_per_query_usd": 0.000584256,
+      "savings_vs_top_pct": 76.22,
+      "avg_latency_ms": 3057.61,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.2286,
+        "mid": 0.7429,
+        "top": 0.0286
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v2-query-ml",
+      "label": "Router v2 @ 1.00",
+      "threshold": 1.0,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.0024572,
+      "savings_vs_top_pct": 0.0,
+      "avg_latency_ms": 4472.16,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.0,
+        "mid": 0.0,
+        "top": 1.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.00",
+      "threshold": 0.0,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8614,
+      "cost_per_query_usd": 0.0001952589,
+      "savings_vs_top_pct": 92.05,
+      "avg_latency_ms": 2650.88,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 1.0,
+        "mid": 0.0,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.65",
+      "threshold": 0.65,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8614,
+      "cost_per_query_usd": 0.0002361577,
+      "savings_vs_top_pct": 90.39,
+      "avg_latency_ms": 2561.41,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.9143,
+        "mid": 0.0857,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.70",
+      "threshold": 0.7,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8643,
+      "cost_per_query_usd": 0.0003715154,
+      "savings_vs_top_pct": 84.88,
+      "avg_latency_ms": 3912.99,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.6571,
+        "mid": 0.3429,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.75",
+      "threshold": 0.75,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "cost_per_query_usd": 0.0004043343,
+      "savings_vs_top_pct": 83.54,
+      "avg_latency_ms": 3955.43,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.6286,
+        "mid": 0.3714,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.80",
+      "threshold": 0.8,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "cost_per_query_usd": 0.0004126457,
+      "savings_vs_top_pct": 83.21,
+      "avg_latency_ms": 3958.23,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.6,
+        "mid": 0.4,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.85",
+      "threshold": 0.85,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "cost_per_query_usd": 0.0004406823,
+      "savings_vs_top_pct": 82.07,
+      "avg_latency_ms": 3895.85,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.4857,
+        "mid": 0.5143,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.90",
+      "threshold": 0.9,
+      "tuned": true,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "cost_per_query_usd": 0.0004594251,
+      "savings_vs_top_pct": 81.3,
+      "avg_latency_ms": 3904.77,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.4571,
+        "mid": 0.5429,
+        "top": 0.0
+      },
+      "on_frontier": true
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 0.95",
+      "threshold": 0.95,
+      "tuned": false,
+      "pass_rate": 0.8,
+      "pass_rate_ci": [
+        0.6571,
+        0.9143
+      ],
+      "avg_quality": 0.8857,
+      "cost_per_query_usd": 0.0005130057,
+      "savings_vs_top_pct": 79.12,
+      "avg_latency_ms": 3783.03,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.3714,
+        "mid": 0.6,
+        "top": 0.0286
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "router-v3-rag-aware",
+      "label": "Router v3 @ 1.00",
+      "threshold": 1.0,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.00233326,
+      "savings_vs_top_pct": 5.04,
+      "avg_latency_ms": 4195.67,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 0.0,
+        "mid": 0.0857,
+        "top": 0.9143
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.00",
+      "threshold": 0.0,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8614,
+      "cost_per_query_usd": 0.0001952589,
+      "savings_vs_top_pct": 92.05,
+      "avg_latency_ms": 2650.88,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 1.0,
+        "mid": 0.0,
+        "top": 0.0
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.15",
+      "threshold": 0.15,
+      "tuned": true,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8614,
+      "cost_per_query_usd": 0.0001952589,
+      "savings_vs_top_pct": 92.05,
+      "avg_latency_ms": 2650.88,
+      "avg_calls": 1.0,
+      "tier_share": {
+        "cheap": 1.0,
+        "mid": 0.0,
+        "top": 0.0
+      },
+      "on_frontier": true
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.55",
+      "threshold": 0.55,
+      "tuned": false,
+      "pass_rate": 0.7429,
+      "pass_rate_ci": [
+        0.6,
+        0.8857
+      ],
+      "avg_quality": 0.8471,
+      "cost_per_query_usd": 0.0003445131,
+      "savings_vs_top_pct": 85.98,
+      "avg_latency_ms": 2769.21,
+      "avg_calls": 1.0857,
+      "tier_share": {
+        "cheap": 0.9429,
+        "mid": 0.0286,
+        "top": 0.0286
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.75",
+      "threshold": 0.75,
+      "tuned": false,
+      "pass_rate": 0.7429,
+      "pass_rate_ci": [
+        0.6,
+        0.8857
+      ],
+      "avg_quality": 0.8471,
+      "cost_per_query_usd": 0.0005885646,
+      "savings_vs_top_pct": 76.05,
+      "avg_latency_ms": 3116.17,
+      "avg_calls": 1.2,
+      "tier_share": {
+        "cheap": 0.8857,
+        "mid": 0.0286,
+        "top": 0.0857
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.80",
+      "threshold": 0.8,
+      "tuned": false,
+      "pass_rate": 0.7429,
+      "pass_rate_ci": [
+        0.6,
+        0.8857
+      ],
+      "avg_quality": 0.8471,
+      "cost_per_query_usd": 0.0008955531,
+      "savings_vs_top_pct": 63.55,
+      "avg_latency_ms": 3691.46,
+      "avg_calls": 1.4286,
+      "tier_share": {
+        "cheap": 0.7714,
+        "mid": 0.0286,
+        "top": 0.2
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.85",
+      "threshold": 0.85,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8543,
+      "cost_per_query_usd": 0.0012968274,
+      "savings_vs_top_pct": 47.22,
+      "avg_latency_ms": 4275.56,
+      "avg_calls": 1.6571,
+      "tier_share": {
+        "cheap": 0.6571,
+        "mid": 0.0286,
+        "top": 0.3143
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.90",
+      "threshold": 0.9,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8543,
+      "cost_per_query_usd": 0.0020155503,
+      "savings_vs_top_pct": 17.97,
+      "avg_latency_ms": 6221.76,
+      "avg_calls": 2.0857,
+      "tier_share": {
+        "cheap": 0.4,
+        "mid": 0.1143,
+        "top": 0.4857
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 0.95",
+      "threshold": 0.95,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.8857
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.0026980217,
+      "savings_vs_top_pct": -9.8,
+      "avg_latency_ms": 8218.17,
+      "avg_calls": 2.4571,
+      "tier_share": {
+        "cheap": 0.2571,
+        "mid": 0.0286,
+        "top": 0.7143
+      },
+      "on_frontier": false
+    },
+    {
+      "strategy": "cascade",
+      "label": "Cascade @ 1.00",
+      "threshold": 1.0,
+      "tuned": false,
+      "pass_rate": 0.7714,
+      "pass_rate_ci": [
+        0.6286,
+        0.9143
+      ],
+      "avg_quality": 0.8686,
+      "cost_per_query_usd": 0.0029304303,
+      "savings_vs_top_pct": -19.26,
+      "avg_latency_ms": 9647.87,
+      "avg_calls": 2.7143,
+      "tier_share": {
+        "cheap": 0.1143,
+        "mid": 0.0571,
+        "top": 0.8286
+      },
+      "on_frontier": false
+    }
+  ]
+}

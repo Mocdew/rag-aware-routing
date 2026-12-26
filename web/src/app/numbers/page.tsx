@@ -48,7 +48,7 @@ export default function NumbersPage() {
               {report.test_queries_labeled} of {report.test_queries_total} test questions
               are scored
               {report.test_queries_labeled < report.test_queries_total &&
-                ", so these results will change"}
+                ", so small gaps may be noise"}
               . No tier gave a good answer to {report.unsolved_by_any_tier} of them.
             </p>
             <PolicyTable caption="All test questions" policies={report.policies} />
