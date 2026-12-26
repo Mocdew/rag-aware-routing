@@ -27,6 +27,12 @@ class Settings(BaseSettings):
     or_site_url: str = "https://github.com/rag-aware-routing"
     or_app_name: str = "rag-aware-routing"
 
+    # Optional second host for the TOP model, used only by `rag-router label` to add daily quota
+    cerebras_api_key: str | None = None
+    label_top_extra_model: str = "cerebras/gpt-oss-120b"  # Must be the same model as TOP
+    label_extra_tokens_per_minute: int = 30_000  # Cerebras free trial limits
+    label_extra_requests_per_minute: int = 5
+
     # Model slugs (LiteLLM format) — ordered strictly by capability (20B MoE -> 27B Dense -> 120B Flagship)
     tier_cheap_model: str = "groq/openai/gpt-oss-20b"
     tier_mid_model: str = "groq/qwen/qwen3.8-27b"
@@ -68,6 +74,24 @@ class Settings(BaseSettings):
     def has_valid_openrouter_key(self) -> bool:
         key = (self.openrouter_api_key or "").strip()
         return bool(key) and key != "sk-or-v1-your-key-here"
+
+    def has_valid_cerebras_key(self) -> bool:
+        key = (self.cerebras_api_key or "").strip()
+        return bool(key) and key != "csk-your-key-here"
+
+    def labeling_models(self, tier: ModelTier) -> list[str]:
+        """Hosts whose answers count for a tier while labeling, the tier's own model first."""
+        main, extra = self.tier_spec(tier).model, self.label_top_extra_model
+        if tier is not ModelTier.TOP:
+            return [main]
+        if extra.split("/")[-1] == main.split("/")[-1]:
+            return [main, extra]
+        if self.has_valid_cerebras_key():
+            raise ValueError(
+                f"LABEL_TOP_EXTRA_MODEL ({extra}) must be the same model as TIER_TOP_MODEL "
+                f"({main}), or labels would mix two models."
+            )
+        return [main]
 
     def tier_spec(self, tier: ModelTier) -> TierSpec:
         """Return model and pricing configuration for the requested tier."""

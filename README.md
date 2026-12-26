@@ -83,6 +83,8 @@ uv run rag-router train                # train routers v2 and v3 on the training
 uv run rag-router evaluate             # compare 7 policies on the held-out split (0 API calls)
 uv run rag-router query "What is the Pro plan rate limit?" --router v3
 ```
+**Faster labeling (optional).** The `TOP` model answers and judges, so its daily quota is the bottleneck. Set `CEREBRAS_API_KEY` in `.env` and `label` splits that work between Groq and Cerebras, which hosts the same `gpt-oss-120b`. If one runs out, the other carries on. Costs still use the reference prices, and `completions.jsonl` records which host wrote each answer. Hosts can differ slightly, and latencies aren't comparable between them.
+
 Add `--dry-run` to `label`, `train` and `evaluate` to run the whole flow offline with simulated answers. Simulated outputs are stored separately and marked as such.
 
 ### 5. Cascade and cost-quality frontier (Week 3)

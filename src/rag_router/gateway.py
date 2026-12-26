@@ -55,6 +55,7 @@ class TieredGateway:
         prompt: str,
         *,
         tier: ModelTier = ModelTier.CHEAP,
+        model: str | None = None,
         system_prompt: str | None = None,
         max_tokens: int | None = None,
         temperature: float | None = None,
@@ -66,8 +67,13 @@ class TieredGateway:
         cascade_step: int = 0,
         retrieval_features: RetrievalFeatures | None = None,
     ) -> GenerationResult:
-        """Send `prompt` to the specified `tier` and automatically log tokens, price, and latency."""
+        """Send `prompt` to the specified `tier` and automatically log tokens, price, and latency.
+
+        `model` calls the tier's model on another host, still at the tier's reference price.
+        """
         spec = self.settings.tier_spec(tier)
+        if model is not None:
+            spec = spec.model_copy(update={"model": model})
 
         if self.dry_run:
             result = self._generate_dry_run(
@@ -97,7 +103,7 @@ class TieredGateway:
         return result
 
     def _configure_provider_auth(self, model: str, kwargs: dict[str, Any]) -> None:
-        """Validate and inject provider credentials for Groq or OpenRouter models."""
+        """Validate and inject provider credentials for Groq, OpenRouter or Cerebras models."""
         if model.startswith("groq/"):
             if not self.settings.has_valid_groq_key():
                 raise MissingAPIKeyError(
@@ -120,6 +126,12 @@ class TieredGateway:
                 "HTTP-Referer": self.settings.or_site_url,
                 "X-Title": self.settings.or_app_name,
             }
+        elif model.startswith("cerebras/"):
+            if not self.settings.has_valid_cerebras_key():
+                raise MissingAPIKeyError(
+                    "CEREBRAS_API_KEY is not set. Add it to .env (see .env.example)."
+                )
+            kwargs["api_key"] = (self.settings.cerebras_api_key or "").strip()
 
     def _call_with_rate_limit_retry(self, kwargs: dict[str, Any]) -> Any:
         """Invoke litellm.completion with exponential backoff on HTTP 429 rate limits (Groq free tier)."""
