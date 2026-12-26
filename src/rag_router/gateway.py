@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import os
 import time
 from typing import Any
@@ -9,6 +10,7 @@ from typing import Any
 # Use LiteLLM's bundled cost map instead of blocking on a remote GitHub fetch at import time
 os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 
+from rag_router import groq_direct
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
 from rag_router.schemas import GenerationResult, ModelTier, RetrievalFeatures, TierSpec
@@ -30,6 +32,11 @@ def _is_daily_limit(exc: Exception) -> bool:
     """Tell Groq's per-day (RPD/TPD) 429s apart from per-minute (RPM/TPM) ones."""
     text = str(exc).lower()
     return "per day" in text or "(rpd)" in text or "(tpd)" in text
+
+
+def can_call(model: str) -> bool:
+    """Whether a client for `model` is installed. Without LiteLLM only Groq models work."""
+    return model.startswith("groq/") or importlib.util.find_spec("litellm") is not None
 
 
 def estimate_tokens(text: str) -> int:
@@ -134,18 +141,24 @@ class TieredGateway:
             kwargs["api_key"] = (self.settings.cerebras_api_key or "").strip()
 
     def _call_with_rate_limit_retry(self, kwargs: dict[str, Any]) -> Any:
-        """Invoke litellm.completion with exponential backoff on HTTP 429 rate limits (Groq free tier)."""
-        # Imported here so dry-run deployments can skip LiteLLM (it exceeds serverless size limits)
-        import litellm
+        """Call the model with exponential backoff on HTTP 429 rate limits (Groq free tier)."""
+        # LiteLLM exceeds serverless size limits, so slim deployments call Groq directly
+        if importlib.util.find_spec("litellm") is None and kwargs["model"].startswith("groq/"):
+            complete = groq_direct.completion
+        else:
+            import litellm
 
-        litellm.suppress_debug_info = True  # Silence startup banners, keep real errors
+            litellm.suppress_debug_info = True  # Silence startup banners, keep real errors
+            complete = litellm.completion
         max_retries = max(0, self.settings.max_retries_on_rate_limit)
         base_delay = max(0.1, self.settings.rate_limit_base_delay_s)
 
         for attempt in range(max_retries + 1):
             try:
-                return litellm.completion(**kwargs)
-            except litellm.RateLimitError as exc:
+                return complete(**kwargs)
+            except Exception as exc:
+                if getattr(exc, "status_code", None) != 429:
+                    raise
                 if _is_daily_limit(exc):
                     raise DailyQuotaExceededError(str(kwargs["model"])) from exc
                 if attempt >= max_retries:

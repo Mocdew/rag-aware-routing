@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import importlib.util
 import logging
 import os
 from collections.abc import Iterator
@@ -11,7 +10,7 @@ from pathlib import Path
 from threading import Lock
 from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
@@ -26,7 +25,13 @@ from rag_router.cascade import (
 )
 from rag_router.config import Settings
 from rag_router.cost_logger import CostLogger
-from rag_router.gateway import DailyQuotaExceededError, MissingAPIKeyError, TieredGateway
+from rag_router.gateway import (
+    DailyQuotaExceededError,
+    MissingAPIKeyError,
+    TieredGateway,
+    can_call,
+)
+from rag_router.live_limit import LiveCallLimiter
 from rag_router.rag.pipeline import RAGPipeline
 from rag_router.rag.prompts import RAG_SYSTEM_PROMPT, format_rag_prompt
 from rag_router.rag.vector_store import FAISSVectorStore
@@ -121,11 +126,9 @@ class CompareResponse(BaseModel):
 
 
 def _can_run_live(settings: Settings, tier: ModelTier | None = None) -> bool:
-    # Slim deployments such as the Vercel function leave LiteLLM out
-    if importlib.util.find_spec("litellm") is None:
-        return False
     tiers = [tier] if tier is not None else list(ModelTier)
-    return all(settings.has_key_for(settings.tier_spec(t).model) for t in tiers)
+    models = [settings.tier_spec(t).model for t in tiers]
+    return all(settings.has_key_for(m) and can_call(m) for m in models)
 
 
 @contextmanager
@@ -234,6 +237,18 @@ def create_app(
         allow_headers=["*"],
     )
 
+    limiter = LiveCallLimiter(cfg.live_calls_per_visitor_per_hour, cfg.live_calls_per_hour)
+
+    def _spend_live_calls(request: Request, calls: int) -> None:
+        # Vercel overwrites X-Forwarded-For, so visitors cannot fake it there
+        forwarded = request.headers.get("x-forwarded-for", "").split(",")[0].strip()
+        visitor = forwarded or (request.client.host if request.client else "unknown")
+        refusal = limiter.try_spend(visitor, calls)
+        if refusal:
+            raise HTTPException(
+                status_code=429, detail=f"{refusal} Try again later, or turn on Dry-run."
+            )
+
     index_lock = Lock()
 
     def _ensure_ready() -> FAISSVectorStore:
@@ -298,7 +313,7 @@ def create_app(
         )
 
     @api.post("/api/query", response_model=QueryResponse)
-    def post_query(req: QueryRequest) -> QueryResponse:
+    def post_query(req: QueryRequest, request: Request) -> QueryResponse:
         try:
             active_router = strategies.get(req.router, req.tier)
         except StrategyUnavailableError as exc:
@@ -314,6 +329,8 @@ def create_app(
             if req.dry_run is not None
             else (not _can_run_live(cfg, chosen.tier if chosen else None))
         )
+        if not use_dry_run:
+            _spend_live_calls(request, 1 if chosen else len(ModelTier))
 
         gateway = TieredGateway(
             settings=cfg,
@@ -366,7 +383,7 @@ def create_app(
         )
 
     @api.post("/api/compare", response_model=CompareResponse)
-    def post_compare(req: CompareRequest) -> CompareResponse:
+    def post_compare(req: CompareRequest, request: Request) -> CompareResponse:
         _ensure_ready()
         retrieval = rag_pipeline.retrieve(req.query, top_k=req.top_k)
 
@@ -376,6 +393,8 @@ def create_app(
         use_dry_run = (
             req.dry_run if req.dry_run is not None else (not _can_run_live(cfg))
         )
+        if not use_dry_run:
+            _spend_live_calls(request, len(ModelTier))
         gateway = TieredGateway(
             settings=cfg,
             cost_logger=CostLogger(cfg.cost_log_path),
@@ -417,6 +436,8 @@ def create_app(
         limit: int = Query(default=50, ge=1, le=500),
         include_dry_run: bool = Query(default=True),
     ) -> dict[str, Any]:
+        if not cfg.expose_logs:
+            raise HTTPException(status_code=404, detail="Query logs are private on this server.")
         cost_logger = CostLogger(cfg.cost_log_path)
         records = cost_logger.read_all(include_dry_run=include_dry_run)
         summary = cost_logger.summarize(

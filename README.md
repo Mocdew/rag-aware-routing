@@ -123,12 +123,12 @@ curl -s http://127.0.0.1:8000/api/query \
 | `GET /api/tiers` | Models and prices |
 | `GET /api/logs` | Recent queries and costs |
 
-- **Dry run:** if you leave out `dry_run`, the server makes live calls when it has a key and LiteLLM installed. Otherwise it simulates answers.
+- **Dry run:** if you leave out `dry_run`, the server makes live calls when it has a key for the models. Otherwise it simulates answers.
 - **Errors:** 400 for a missing key, 422 for invalid or misspelled fields, 429 for a rate limit or used-up quota, 502 for a failed model call, and 503 for an unavailable router or missing live-call support.
 - **Interactive docs:** http://127.0.0.1:8000/docs
 
 > [!WARNING]
-> The API has no login or rate limit, and `/api/logs` shows recorded queries to anyone. Read the [deployment guide](docs/deployment.md) before putting a key on a public server.
+> The API has no login. By default it also has no rate limit, and `/api/logs` shows recorded queries to anyone. Read the [deployment guide](docs/deployment.md) before putting a key on a public server.
 
 ## Results
 
@@ -191,7 +191,7 @@ So far 111 of the 467 questions are labeled: 76 for training and 35 for testing.
 
 ## Deployment
 
-The site runs on Vercel with a simulated API. A [Dockerfile](Dockerfile) packages the site and the full API on one port:
+The site and API run on Vercel, where answers are simulated unless a Groq key is set. A [Dockerfile](Dockerfile) packages the site and the full API on one port:
 
 ```bash
 docker build -t rag-router .
