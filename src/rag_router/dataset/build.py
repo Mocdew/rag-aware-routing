@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 from rag_router.dataset.hotpot import fetch_records, to_documents, to_items
 from rag_router.dataset.schemas import BenchmarkItem, HotpotRecord, QueryKind
@@ -37,6 +38,11 @@ class BenchmarkPaths:
         return self.root / "sources" / "nexus_queries.txt"
 
     @property
+    def nexus_hard_queries(self) -> Path:
+        """Questions added after the first labels, reported as their own source."""
+        return self.root / "sources" / "nexus_hard_queries.txt"
+
+    @property
     def hotpot_subset(self) -> Path:
         return self.root / "sources" / "hotpot_subset.jsonl"
 
@@ -57,7 +63,9 @@ class BenchmarkPaths:
         return self.root / "runs" / ("dry-run" if dry_run else "live")
 
 
-def parse_nexus_queries(text: str) -> list[BenchmarkItem]:
+def parse_nexus_queries(
+    text: str, *, source: Literal["nexus", "nexus-hard"] = "nexus"
+) -> list[BenchmarkItem]:
     """Parse the pipe-delimited query source (format documented at the top of the file)."""
     items: list[BenchmarkItem] = []
     doc_id = ""
@@ -96,7 +104,7 @@ def parse_nexus_queries(text: str) -> list[BenchmarkItem]:
                 query=query,
                 kind=kind,
                 difficulty_bucket=kind.bucket,
-                source="nexus",
+                source=source,
                 reference_answer=reference,
                 required_facts=facts,
                 gold_doc_ids=gold,
@@ -120,10 +128,14 @@ def build_benchmark(
         *read_jsonl(paths.nexus_docs, Document),
         *to_documents(hotpot),
     ]
-    items = [
+    original = [
         *parse_nexus_queries(paths.nexus_queries.read_text(encoding="utf-8")),
         *to_items(hotpot),
     ]
+    hard = parse_nexus_queries(
+        paths.nexus_hard_queries.read_text(encoding="utf-8"), source="nexus-hard"
+    )
+    items = [*original, *hard]
 
     doc_ids = [d.doc_id for d in docs]
     if len(set(doc_ids)) != len(doc_ids):
@@ -134,7 +146,9 @@ def build_benchmark(
     if missing:
         raise ValueError(f"Gold documents missing from corpus: {sorted(missing)}")
 
-    items = assign_splits(items)
+    # The original split is settled first, so the later additions can never move a labeled query
+    original = assign_splits(original)
+    items = assign_splits(items, fixed={i.group_id: i.split for i in original})
     write_jsonl(paths.corpus, docs)
     write_jsonl(paths.queries, items)
     return docs, items

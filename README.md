@@ -76,7 +76,7 @@ uv run rag-router stats
 
 ### 4. Benchmark and learned routers (Week 2)
 ```bash
-uv run rag-router build-dataset        # compile corpus + 387 queries (offline)
+uv run rag-router build-dataset        # compile corpus + 467 queries (offline)
 uv run rag-router label --limit 30     # pilot: answer with all 3 tiers, score, assign oracle tiers
 uv run rag-router label --wait         # label everything, waiting whenever the daily quota runs out
 uv run rag-router train                # train routers v2 and v3 on the training split
@@ -119,9 +119,10 @@ uv run ruff check .
 | :--- | ---: | :--- |
 | Easy | 108 | 30 chitchat, 78 single-fact lookups |
 | Medium | 126 | Single-document conditions, numbers and exceptions |
-| Hard | 153 | 48 multi-document, 19 calculation, 56 HotpotQA, 30 unanswerable |
+| Hard | 233 | 88 multi-document, 59 calculation, 56 HotpotQA, 30 unanswerable |
 
 - **Corpus:** 34 fictional NexusCloud documents plus every gold and distractor passage from the 56 HotpotQA items (585 documents in total). The NexusCloud documents, questions and reference answers were written by an AI assistant.
+- **Harder additions:** 80 of the hard questions (40 multi-document, 40 calculation) were added after the first 107 labels, where no question had needed `TOP`. They are reported separately as `nexus-hard`, so overall figures are not comparable with the original 387 questions.
 - **Split:** 70/30, stratified by query kind. Single-document questions about the same passage, and multi-document questions about the same set of documents, stay on one side.
 - **Scoring:** rules settle clear cases (required facts and figures, yes/no answers, clean abstentions). One blind `TOP`-tier judge call scores the remaining answers to a query together. Quality is the lower of correctness and faithfulness, minus 0.1 for a missing citation; 0.8 or more passes.
 - **Oracle tier:** the cheapest passing tier. If none pass, the highest-scoring tier, with ties going to the cheaper one.
@@ -138,7 +139,7 @@ uv run ruff check .
 `v2` and `v3` pick the cheapest tier whose estimated probability of being sufficient reaches a threshold tuned on the training split. `evaluate` writes `data/benchmark/results/report.md` with confidence intervals, per-source results, the feature ablation and permutation importance.
 
 ### Known limits
-- **No full results exist yet.** Only 9 of the 387 queries are labeled. Early pilots suggest `CHEAP` handles most questions and that `TOP` may not beat `MID`; both samples were small.
+- **No full results exist yet.** Labeling is in progress. Of the first 107 labels, 90 went to `CHEAP`, 16 to `MID` and 1 to `TOP`; no question passed only on `TOP`.
 - The judge is the `TOP` model, so it also grades its own answers. Answers are anonymized and shuffled, but spot-check `judgments.jsonl` before citing results.
 - The test split has 116 queries, so small differences between routers may not be statistically clear. The report says when v3 vs v2 is inconclusive.
 - Costs use the reference prices above and exclude judging.

@@ -70,6 +70,8 @@ def rule_score(item: BenchmarkItem, answer: str) -> tuple[float, str] | None:
                 return None
             ok = opening.group(1) == normalize(item.reference_answer)
             return float(ok), "Yes/no answer compared with the reference."
-        if found and not abstained:
+        # When the question already names the answer ("A or B?"), a wrong choice also contains it
+        named_in_query = has_required_facts(item.query, item.required_facts)
+        if found and not abstained and not named_in_query:
             return 1.0, "Contains every required fact."
     return None

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 
 from rag_router.dataset.schemas import BenchmarkItem
 
@@ -19,17 +20,28 @@ def content_id(text: str) -> str:
 
 
 def assign_splits(
-    items: list[BenchmarkItem], *, test_fraction: float = 0.3, seed: int = 13
+    items: list[BenchmarkItem],
+    *,
+    test_fraction: float = 0.3,
+    seed: int = 13,
+    fixed: Mapping[str, str] | None = None,
 ) -> list[BenchmarkItem]:
-    """Assign whole groups to test until each query kind reaches its test quota."""
+    """Assign whole groups to test until each query kind reaches its test quota.
+
+    Groups in `fixed` keep the split given there, and their queries count toward the quota.
+    """
+    fixed = fixed or {}
     groups: dict[str, list[BenchmarkItem]] = defaultdict(list)
     for item in items:
         groups[item.group_id].append(item)
 
     totals = Counter(item.kind for item in items)
     room = {kind: round(n * test_fraction) for kind, n in totals.items()}
-    test_groups: set[str] = set()
-    for gid in sorted(groups, key=lambda g: stable_hash(seed, g)):
+    test_groups = {gid for gid in groups if fixed.get(gid) == "test"}
+    for gid in test_groups:
+        for item in groups[gid]:
+            room[item.kind] -= 1
+    for gid in sorted(groups.keys() - fixed.keys(), key=lambda g: stable_hash(seed, g)):
         need = Counter(item.kind for item in groups[gid])
         if all(room[kind] >= n for kind, n in need.items()):
             test_groups.add(gid)

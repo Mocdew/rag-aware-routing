@@ -10,6 +10,7 @@ import { TIER_CATALOG } from "@/data/tiers";
 
 const SOURCE_NAMES: Record<string, string> = {
   nexus: "NexusCloud questions",
+  "nexus-hard": "Harder NexusCloud questions",
   hotpotqa: "HotpotQA questions",
 };
 

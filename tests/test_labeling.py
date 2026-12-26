@@ -377,3 +377,9 @@ def test_extra_host_must_serve_the_same_model(pipeline: RAGPipeline, tmp_path: P
     pipeline.settings.label_top_extra_model = "cerebras/qwen-3.8-27b"
     with pytest.raises(ValueError, match="same model"):
         LabelingRunner(pipeline, tmp_path / "r", index_key="k")
+
+
+def test_answers_named_in_the_question_go_to_the_judge() -> None:
+    (item,) = parse_nexus_queries("R|a-1|Which is older, Alpha or Beta?|Alpha.|Alpha")
+    assert rule_score(item, "Beta is older than Alpha. [a-1]") is None
+    assert rule_score(item, "Alpha is older. [a-1]") is None
