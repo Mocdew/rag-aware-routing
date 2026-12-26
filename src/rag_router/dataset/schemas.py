@@ -41,7 +41,7 @@ class BenchmarkItem(BaseModel):
     query: str
     kind: QueryKind
     difficulty_bucket: DifficultyBucket
-    source: Literal["nexus", "hotpotqa"]
+    source: Literal["nexus", "nexus-hard", "hotpotqa"]
     reference_answer: str
     required_facts: list[list[str]] = Field(
         default_factory=list,

@@ -340,7 +340,7 @@ def to_markdown(report: FrontierReport) -> str:
     if report.dry_run:
         parts += ["> **Dry run: answers and scores are simulated. Do not cite these numbers.**", ""]
     if report.test_queries_labeled < report.test_queries_total:
-        parts += ["> **Partial labels: results will change as labeling continues.**", ""]
+        parts += ["> **Small sample: only some test queries are labeled, so small gaps may be noise.**", ""]
     swept = [p for p in report.points if not p.tuned and p.threshold is not None]
     parts += [
         (f"Test queries: {report.test_queries_labeled} labeled of {report.test_queries_total}. "

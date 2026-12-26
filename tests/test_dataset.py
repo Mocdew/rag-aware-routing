@@ -35,7 +35,7 @@ def test_benchmark_size_balance_and_split(items: list[BenchmarkItem]) -> None:
     assert Counter(i.difficulty_bucket.value for i in items) == {
         "easy": 108,
         "medium": 126,
-        "hard": 153,
+        "hard": 233,
     }
     for kind in QueryKind:
         rows = [i for i in items if i.kind is kind]

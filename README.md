@@ -76,7 +76,7 @@ uv run rag-router stats
 
 ### 4. Benchmark and learned routers (Week 2)
 ```bash
-uv run rag-router build-dataset        # compile corpus + 387 queries (offline)
+uv run rag-router build-dataset        # compile corpus + 467 queries (offline)
 uv run rag-router label --limit 30     # pilot: answer with all 3 tiers, score, assign oracle tiers
 uv run rag-router label --wait         # label everything, waiting whenever the daily quota runs out
 uv run rag-router train                # train routers v2 and v3 on the training split
@@ -119,13 +119,38 @@ uv run ruff check .
 | :--- | ---: | :--- |
 | Easy | 108 | 30 chitchat, 78 single-fact lookups |
 | Medium | 126 | Single-document conditions, numbers and exceptions |
-| Hard | 153 | 48 multi-document, 19 calculation, 56 HotpotQA, 30 unanswerable |
+| Hard | 233 | 88 multi-document, 59 calculation, 56 HotpotQA, 30 unanswerable |
 
 - **Corpus:** 34 fictional NexusCloud documents plus every gold and distractor passage from the 56 HotpotQA items (585 documents in total). The NexusCloud documents, questions and reference answers were written by an AI assistant.
+- **Harder additions:** 80 of the hard questions (40 multi-document, 40 calculation) were added after the first 107 labels, where no question had needed `TOP`. They are reported separately as `nexus-hard`, so overall figures are not comparable with the original 387 questions.
 - **Split:** 70/30, stratified by query kind. Single-document questions about the same passage, and multi-document questions about the same set of documents, stay on one side.
 - **Scoring:** rules settle clear cases (required facts and figures, yes/no answers, clean abstentions). One blind `TOP`-tier judge call scores the remaining answers to a query together. Quality is the lower of correctness and faithfulness, minus 0.1 for a missing citation; 0.8 or more passes.
 - **Oracle tier:** the cheapest passing tier. If none pass, the highest-scoring tier, with ties going to the cheaper one.
 - **Resuming:** answers and judgments are cached in `data/benchmark/runs/live/` as they arrive, so rerunning `label` never pays twice for the same prompt.
+
+### Prototype results
+
+35 held-out test queries, from [report.md](data/benchmark/results/report.md):
+
+| Policy | Pass rate (95% CI) | Cost / query | Savings vs `TOP` |
+| :--- | ---: | ---: | ---: |
+| Always `CHEAP` | 77.1% (63%-91%) | $0.000195 | 92.0% |
+| Always `MID` | 82.9% (69%-94%) | $0.000603 | 75.4% |
+| Always `TOP` | 77.1% (63%-91%) | $0.002457 | 0.0% |
+| Router `v1` (rules) | 77.1% (63%-89%) | $0.000730 | 70.3% |
+| Router `v2` (query only) | 80.0% (66%-91%) | $0.000474 | 80.7% |
+| Router `v3` (RAG-aware) | 80.0% (66%-91%) | $0.000459 | 81.3% |
+| Oracle (perfect routing) | 91.4% (80%-100%) | $0.000274 | 88.8% |
+
+- `v2` and `v3` matched or beat `TOP`'s pass rate at about a fifth of its cost, but so did always using `CHEAP` or `MID`.
+- Retrieval features showed no clear benefit: `v3` and `v2` passed equally often, and the cost gap is not statistically clear.
+- No labeled query passed only on `TOP`.
+- No router clearly beats always using `MID`: with 35 test queries, the gap could go either way.
+
+A review of the failed answers found problems that affect these numbers. They are not fixed yet:
+- **Retrieval misses needed text.** All three tiers failed 9 of the 111 queries, and in 7 of those the needed passage was not retrieved. Long paragraphs are cut by character count, sometimes mid-word (`X-RateLimit-Reset` became `Limit-Reset`).
+- **Small talk is scored harshly.** The answer prompt allows only retrieved context, so greetings can get a stiff reply that counts as a failure. This hurts `TOP` most.
+- **At least two queries are scored wrongly.** `single-doc-e4498347` expects an SLA credit without the volume discount, and `hotpot-34353827` rejects a correct answer because it opens with "Yes".
 
 ### Routers
 
@@ -138,15 +163,15 @@ uv run ruff check .
 `v2` and `v3` pick the cheapest tier whose estimated probability of being sufficient reaches a threshold tuned on the training split. `evaluate` writes `data/benchmark/results/report.md` with confidence intervals, per-source results, the feature ablation and permutation importance.
 
 ### Known limits
-- **No full results exist yet.** Only 9 of the 387 queries are labeled. Early pilots suggest `CHEAP` handles most questions and that `TOP` may not beat `MID`; both samples were small.
+- **Results use a small prototype sample.** Labeling stopped on purpose at 111 of 467 queries (76 train, 35 test), including only 4 `nexus-hard` ones. Run `rag-router label --wait` to label more.
 - The judge is the `TOP` model, so it also grades its own answers. Answers are anonymized and shuffled, but spot-check `judgments.jsonl` before citing results.
-- The test split has 116 queries, so small differences between routers may not be statistically clear. The report says when v3 vs v2 is inconclusive.
+- Only 35 test queries are labeled, so small differences between routers may not be statistically clear. The report says when v3 vs v2 is inconclusive.
 - Costs use the reference prices above and exclude judging.
 - `v3` learns from retrieval scores on the benchmark index. Retrain it before relying on it with a different corpus or embedding backend.
 
 ## Cascade and Frontier (Week 3)
 
-The code is complete. The real chart waits on labeling, so there are no results to report yet.
+On the 111-query prototype sample, the tuned cascade never escalates: its best training threshold (0.15) sends everything to `CHEAP`, and higher thresholds cost more without passing more test queries.
 
 **Cascade.** `CHEAP` answers first. A checker gives the answer a confidence from 0 to 1, and the next tier is tried while that is below the threshold. The `TOP` answer is always kept. The checker is deterministic and makes no LLM call. It looks at:
 - whether the answer was cut off or abstained
@@ -158,7 +183,7 @@ The code is complete. The real chart waits on labeling, so there are no results 
 **Thresholds.** The cascade threshold is tuned on the training split, and `v2` and `v3` keep the thresholds they were trained with. The sweep curves on the test split only describe the trade-off; no threshold is chosen from them.
 
 ### Known limits
-- **The checker is barely tested so far.** On 50 cached training answers it spotted cut-off answers, but told good complete answers from bad ones no better than chance (AUC 0.52, 41 answers). Recheck it once labeling is done.
+- **The checker is barely tested so far.** On 50 cached training answers it spotted cut-off answers, but told good complete answers from bad ones no better than chance (AUC 0.52, 41 answers). It did not help on the 35 labeled test queries either.
 - The checker catches unsupported claims, not wrong reasoning from supported text.
 - An abstention can be right or wrong, and the checker can't tell for certain without a reference answer.
 - Cascade cost is the sum of all attempts, so it can exceed always using `TOP`. Savings can be negative.

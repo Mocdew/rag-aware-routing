@@ -1,0 +1,15 @@
+{
+  "name": "router_v2_query_ml",
+  "sklearn_version": "1.10.0",
+  "threshold": 0.9,
+  "cost_weight": 0.3,
+  "regularization_c": 0.1,
+  "training_examples": 76,
+  "cv": {
+    "log_loss": 0.8866,
+    "macro_f1": 0.3767,
+    "accuracy": 0.6053,
+    "utility": 0.8553,
+    "threshold": 0.9
+  }
+}

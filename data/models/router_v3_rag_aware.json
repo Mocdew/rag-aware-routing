@@ -1,0 +1,103 @@
+{
+  "name": "router_v3_rag_aware",
+  "sklearn_version": "1.10.0",
+  "model_family": "random_forest",
+  "threshold": 0.9,
+  "cost_weight": 0.3,
+  "training_examples": 76,
+  "cv": {
+    "log_loss": 0.8662,
+    "macro_f1": 0.3503,
+    "accuracy": 0.5658,
+    "utility": 0.8406,
+    "threshold": 0.9
+  },
+  "cv_by_family": {
+    "logistic_regression": {
+      "log_loss": 0.8945,
+      "macro_f1": 0.3155,
+      "accuracy": 0.5132,
+      "utility": 0.8216,
+      "threshold": 0.95
+    },
+    "random_forest": {
+      "log_loss": 0.8662,
+      "macro_f1": 0.3503,
+      "accuracy": 0.5658,
+      "utility": 0.8406,
+      "threshold": 0.9
+    },
+    "hist_gradient_boosting": {
+      "log_loss": 1.1414,
+      "macro_f1": 0.3414,
+      "accuracy": 0.6316,
+      "utility": 0.7969,
+      "threshold": 0.95
+    }
+  },
+  "ablation": {
+    "query only": {
+      "log_loss": 0.8595,
+      "macro_f1": 0.3626,
+      "accuracy": 0.5789,
+      "utility": 0.8533,
+      "threshold": 0.9
+    },
+    "query + scores": {
+      "log_loss": 0.8645,
+      "macro_f1": 0.3485,
+      "accuracy": 0.5526,
+      "utility": 0.8524,
+      "threshold": 0.9
+    },
+    "query + dispersion": {
+      "log_loss": 0.86,
+      "macro_f1": 0.3767,
+      "accuracy": 0.6053,
+      "utility": 0.8545,
+      "threshold": 0.9
+    },
+    "retrieval only": {
+      "log_loss": 0.9281,
+      "macro_f1": 0.2324,
+      "accuracy": 0.3553,
+      "utility": 0.8222,
+      "threshold": 0.9
+    },
+    "all features": {
+      "log_loss": 0.8662,
+      "macro_f1": 0.3503,
+      "accuracy": 0.5658,
+      "utility": 0.8406,
+      "threshold": 0.9
+    }
+  },
+  "permutation_importance": {
+    "v2_p_mid": 0.0134,
+    "lex_comma_count": 0.01059,
+    "v2_p_cheap": 0.0103,
+    "query_word_count": 0.00506,
+    "lex_word_count": 0.00293,
+    "query_char_len": 0.00263,
+    "lex_comparisons": 0.001,
+    "mean_topk_score": 0.00081,
+    "top1_score": 0.00067,
+    "lex_question_words": 0.00051,
+    "doc_entropy": 0.00043,
+    "unique_doc_count": 0.00012,
+    "min_topk_score": 7e-05,
+    "lex_is_chitchat": 0.0,
+    "lex_conjunctions": -0.0,
+    "lex_sentence_count": -0.00032,
+    "doc_dispersion": -0.00043,
+    "score_gap_1_k": -0.00047,
+    "v2_p_top": -0.00066,
+    "lex_conditionals": -0.00083,
+    "lex_avg_word_len": -0.001,
+    "std_topk_score": -0.00168,
+    "score_entropy": -0.00202,
+    "context_token_estimate": -0.00215,
+    "lex_digit_tokens": -0.00216,
+    "score_gap_1_2": -0.00323
+  }
+}
