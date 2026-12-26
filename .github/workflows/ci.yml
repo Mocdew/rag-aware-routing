@@ -1,0 +1,96 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  python:
+    name: Python ${{ matrix.python-version }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ matrix.python-version }}
+      - run: uv sync --extra dev
+      - run: uv run ruff check .
+      - run: uv run pytest
+
+  web:
+    name: Web
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: web
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - run: npm run build
+
+  container:
+    name: Container (linux/amd64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image
+        run: docker build --platform linux/amd64 -t rag-router .
+      - name: Start the container
+        run: docker run -d --name rag-router -p 127.0.0.1:8000:8000 rag-router
+      - name: Wait for /api/health
+        run: |
+          for _ in $(seq 60); do
+            if curl -fsS --max-time 10 http://127.0.0.1:8000/api/health -o health.json; then
+              jq . health.json
+              # No key is set, so the server must not be able to make live calls
+              jq -e '.status == "ok" and .live_capable == false and .indexed_chunks > 0' health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::/api/health did not respond"
+          exit 1
+      - name: Load /numbers
+        run: |
+          curl -fsS --max-time 10 http://127.0.0.1:8000/numbers -o numbers.html
+          # This table caption appears only when the benchmark results were in the build
+          grep -q "All test questions" numbers.html
+      - name: Send a dry-run query
+        run: |
+          curl -fsS --max-time 30 http://127.0.0.1:8000/api/query \
+            -H "Content-Type: application/json" \
+            -d '{"query": "What is the Pro plan rate limit?", "dry_run": true}' \
+            -o answer.json
+          jq .generation answer.json
+          jq -e '.generation.dry_run == true and (.generation.text | length) > 0' answer.json
+      - name: Show container logs
+        if: always()
+        run: docker logs rag-router

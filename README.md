@@ -200,7 +200,7 @@ docker build -t rag-router .
 docker run --rm -p 8000:8000 rag-router
 ```
 
-**The container has not been run end to end or deployed yet.** The [deployment guide](docs/deployment.md) covers live keys, environment variables, hosting and what was tested.
+CI builds the container on `linux/amd64`, starts it, and checks the health endpoint, the Numbers page and one simulated answer. **It has not been deployed or tested with live model calls yet.** The [deployment guide](docs/deployment.md) covers live keys, environment variables, hosting and what was tested.
 
 ## Development
 
