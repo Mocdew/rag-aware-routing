@@ -2,19 +2,32 @@
 
 There are two ways to host this project:
 
-- **Vercel** hosts the site and a simulated API. This is the current setup.
+- **Vercel** hosts the site and the API. Answers are simulated until you add a Groq key. This is the current setup.
 - **A container** serves the site and the full API on one port, and can make live model calls.
 
 The container has not been deployed anywhere, and it has not been run yet. See [What was tested](#what-was-tested).
 
 ## Before you add a key
 
-- **The API has no login and no rate limit.** If `GROQ_API_KEY` is set, anyone with the URL can spend your quota.
-- **`/api/logs` is public.** It shows recorded queries to anyone who opens it.
+- **The API has no login.** If `GROQ_API_KEY` is set, anyone with the URL can spend your quota.
+- **Live-call limits are off by default.** Only the Vercel setup turns them on. See [Turn on live answers on Vercel](#turn-on-live-answers-on-vercel).
+- **`/api/logs` is public by default.** It shows recorded queries to anyone who opens it. Set `EXPOSE_LOGS=false` to hide it, as Vercel does.
 - **CORS allows every site by default.** Set `RAG_ROUTER_CORS_ORIGINS` to the sites you trust. This only limits other websites in a browser; it does not stop scripts or direct requests.
 - **Without a key, answers are simulated** (dry run) and no model is called. This is the safest choice for a public demo.
 
 If you need a key on a public server, put a login or a rate-limiting proxy in front of it. Pass keys as environment variables at run time. Never put them in the Dockerfile, `pxxl.toml` or git.
+
+## Turn on live answers on Vercel
+
+1. Create a separate key for the site in the [Groq console](https://console.groq.com/keys), so you can revoke it without affecting your own work. Use an account on the free plan if you want no risk of a bill.
+2. In the Vercel project, open **Settings > Environment Variables**. Add `GROQ_API_KEY` for **Production** only and mark it sensitive.
+3. Redeploy. `/api/health` should then show `"live_capable": true`.
+
+To go back to simulated answers, delete the variable and redeploy.
+
+[api/index.py](../api/index.py) allows 20 live model calls per visitor and 60 in total per hour. A comparison or a cascade counts as three. Set `LIVE_CALLS_PER_VISITOR_PER_HOUR` or `LIVE_CALLS_PER_HOUR` in Vercel to change them.
+
+**These limits are not a hard ceiling.** Each running copy of the function counts separately and starts from zero after a restart. Groq's own quota is the real cap. For a stronger limit, add a rate-limit rule for `/api/` in Vercel's Firewall settings.
 
 ## Run it locally with Docker
 
@@ -64,6 +77,9 @@ All are optional.
 | `GROQ_API_KEY` | none | Turns on live calls. Secret |
 | `OPENROUTER_API_KEY` | none | Needed only if a tier uses an `openrouter/` model. Secret |
 | `RAG_ROUTER_CORS_ORIGINS` | all sites | Allowed origins, separated by commas |
+| `LIVE_CALLS_PER_VISITOR_PER_HOUR` | `0` (no limit) | Live model calls one visitor can make per hour. Behind a proxy, it must overwrite `X-Forwarded-For` |
+| `LIVE_CALLS_PER_HOUR` | `0` (no limit) | Live model calls per hour for everyone together |
+| `EXPOSE_LOGS` | `true` | Whether `/api/logs` can be read |
 | `EMBEDDING_BACKEND` | `tfidf` | `tfidf` or `fastembed` |
 | `COST_LOG_PATH` | `/app/logs/cost_log.jsonl` | Cost log file |
 | `VECTOR_INDEX_DIR` | `/app/data/index` | Search index, built into the image |
@@ -110,7 +126,7 @@ Any host that builds a Dockerfile should work:
 ## How Vercel differs
 
 - Vercel deploys from `main` using `vercel.json`. It doesn't use the Dockerfile.
-- The API runs as a function that installs `api/requirements.txt`. LiteLLM is not in that file, so the API can only give simulated answers there.
+- The API runs as a function that installs `api/requirements.txt`. LiteLLM is too large for it, so the API calls Groq directly. Models on other hosts do not work there.
 - The cost log and index are in `/tmp`, which is temporary.
 
 ## What was tested

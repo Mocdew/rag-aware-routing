@@ -8,6 +8,7 @@ import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -320,12 +321,71 @@ def test_generation_failures_become_clear_errors(
 def test_missing_litellm_defaults_to_dry_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("rag_router.api.importlib.util.find_spec", lambda name: None)
-    client = TestClient(create_app(settings=_settings(tmp_path, groq_api_key="test-key")))
+    monkeypatch.setattr("rag_router.gateway.importlib.util.find_spec", lambda name: None)
+    settings = _settings(
+        tmp_path,
+        groq_api_key="test-key",
+        openrouter_api_key="test-key",
+        tier_cheap_model="openrouter/some/model",
+    )
+    client = TestClient(create_app(settings=settings))
 
     assert client.get("/api/health").json()["live_capable"] is False
     resp = client.post("/api/query", json={"query": "hi"})
     assert resp.json()["generation"]["dry_run"] is True
+
+
+def test_groq_answers_live_without_litellm(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sent: list[dict] = []
+
+    def fake_completion(**kwargs: object) -> SimpleNamespace:
+        sent.append(kwargs)
+        message = SimpleNamespace(content="600 RPM [limits-02]")
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=message, finish_reason="stop")],
+            usage=SimpleNamespace(prompt_tokens=10, completion_tokens=5, total_tokens=15),
+        )
+
+    monkeypatch.setattr("rag_router.gateway.importlib.util.find_spec", lambda name: None)
+    monkeypatch.setattr("rag_router.groq_direct.completion", fake_completion)
+    client = TestClient(create_app(settings=_settings(tmp_path, groq_api_key="test-key")))
+
+    assert client.get("/api/health").json()["live_capable"] is True
+    generation = client.post("/api/query", json={"query": "hi"}).json()["generation"]
+    assert generation["dry_run"] is False
+    assert generation["text"] == "600 RPM [limits-02]"
+    assert sent[0]["api_key"] == "test-key"
+
+
+def test_live_call_limit_spares_dry_runs_and_other_visitors(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def simulate(self: TieredGateway, prompt: str, *, tier: ModelTier, **_: object):
+        return self._generate_dry_run(
+            prompt=prompt, system_prompt=None, spec=self.settings.tier_spec(tier)
+        )
+
+    monkeypatch.setattr(TieredGateway, "generate", simulate)
+    settings = _settings(tmp_path, live_calls_per_visitor_per_hour=3)
+    client = TestClient(create_app(settings=settings))
+
+    def ask(path: str, visitor: str, dry_run: bool = False) -> int:
+        body = {"query": "hi", "dry_run": dry_run}
+        headers = {"X-Forwarded-For": visitor}
+        return client.post(path, json=body, headers=headers).status_code
+
+    assert ask("/api/compare", "1.1.1.1") == 200  # Three calls
+    assert ask("/api/query", "1.1.1.1") == 429
+    assert ask("/api/query", "1.1.1.1", dry_run=True) == 200
+    assert ask("/api/query", "2.2.2.2") == 200
+    assert ask("/api/compare", "2.2.2.2") == 429
+
+
+def test_logs_can_be_private(tmp_path: Path) -> None:
+    client = TestClient(create_app(settings=_settings(tmp_path, expose_logs=False)))
+    assert client.get("/api/logs").status_code == 404
 
 
 def test_cerebras_tier_without_a_key_defaults_to_dry_run(tmp_path: Path) -> None:

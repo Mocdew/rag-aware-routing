@@ -65,6 +65,11 @@ class Settings(BaseSettings):
     chunk_size_chars: int = 700
     chunk_overlap_chars: int = 120
 
+    # Public servers: caps on live model calls per hour (0 = no cap) and who can read /api/logs
+    live_calls_per_visitor_per_hour: int = 0
+    live_calls_per_hour: int = 0
+    expose_logs: bool = True
+
     # Storage paths
     cost_log_path: Path = Path("logs/cost_log.jsonl")
     vector_index_dir: Path = Path("data/index")
