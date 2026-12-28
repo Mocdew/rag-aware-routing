@@ -68,12 +68,14 @@ def predict_tier_proba(model: Any, x: Any) -> np.ndarray:
     return full
 
 
-def cv_folds(examples: list[TrainingExample]) -> list[tuple[np.ndarray, np.ndarray]]:
+def cv_folds(
+    examples: list[TrainingExample], seed: int = SEED
+) -> list[tuple[np.ndarray, np.ndarray]]:
     """Grouped folds, so queries about the same passage never sit on both sides."""
     y = labels_of(examples)
     groups = [ex.group_id for ex in examples]
     n_splits = min(5, len(set(groups)))
-    splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=SEED)
+    splitter = StratifiedGroupKFold(n_splits=n_splits, shuffle=True, random_state=seed)
     with warnings.catch_warnings():
         # Rare tiers can have fewer members than folds; that is expected on partial label sets
         warnings.filterwarnings("ignore", message="The least populated class")

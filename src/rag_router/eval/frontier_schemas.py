@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from rag_router.eval.comparison import BaselineComparison
 from rag_router.schemas import ModelTier
 
 
@@ -30,5 +31,8 @@ class FrontierReport(BaseModel):
     test_queries_labeled: int
     test_queries_total: int
     train_queries_labeled: int
+    queries_total: int  # Both splits, labeled or not
     cost_weight: float
     points: list[FrontierPoint]
+    # Strategies against always cheap and mid, cross-validated over both splits
+    comparisons: list[BaselineComparison] = []

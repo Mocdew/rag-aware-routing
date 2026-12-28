@@ -175,6 +175,7 @@ uv run rag-router frontier --run v2  # tune the cascade and chart cost against q
 - **Resuming:** answers and scores are saved as they arrive, so rerunning `label` does not repeat finished calls.
 - **Published run:** `label` writes only to `data/benchmark/runs/v2/`. Without `--run v2`, the other commands use the published v1 run.
 - **Judge:** choose a `JUDGE_MODEL` that is not one of the three tiers, so that no model grades its own answers.
+- **Verdict:** `frontier` compares each strategy with always `CHEAP` and always `MID`, using a [rule set before labeling](docs/benchmark.md#how-v2-will-be-judged).
 - **Quota:** labeling everything takes about 5 days on Groq's free plan. See the [estimate](docs/benchmark.md#the-second-run-v2). Set `CEREBRAS_API_KEY` to share `TOP` work with Cerebras, which hosts the same model.
 
 ### Dataset

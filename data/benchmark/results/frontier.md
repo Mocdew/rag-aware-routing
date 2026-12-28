@@ -18,6 +18,25 @@ Tuned thresholds first, then strategies without one. These are the fair comparis
 | Always top | 77.1% (63%-91%) | 0.869 | $0.002457 | 0.0% | 4,472 ms | 1.00 | 0% / 0% / 100% |  |
 | Router v1 | 77.1% (63%-89%) | 0.871 | $0.000730 | 70.3% | 3,457 ms | 1.00 | 34% / 54% / 11% |  |
 
+## Against the simple choices
+
+Cross-validated over the training and test queries together: each query is routed by routers trained and tuned without it or any query from the same source. Averaged over 10 random fold assignments.
+
+No verdict: 111 of 467 queries are labeled, and the rule applies only once all of them are.
+
+| Strategy | Against | Pass rate | Cost, share of top | Net gain (95% CI) | Detectable gain | Reading |
+| --- | --- | --- | --- | --- | --- | --- |
+| Router v1 | Always cheap | +6.3 pts | +17.2 pts | +1.1 (-6.3 to +8.3) | 5.2 | unclear |
+| Router v1 | Always mid | -2.7 pts | +2.2 pts | -3.4 (-8.7 to +1.7) | 3.6 | unclear |
+| Router v2 | Always cheap | +8.1 pts | +10.0 pts | +5.1 (-2.0 to +12.0) | 4.8 | unclear |
+| Router v2 | Always mid | -0.9 pts | -5.0 pts | +0.6 (-1.5 to +2.6) | 1.4 | unclear |
+| Router v3 | Always cheap | +6.4 pts | +9.5 pts | +3.6 (-2.5 to +9.5) | 4.2 | unclear |
+| Router v3 | Always mid | -2.6 pts | -5.6 pts | -0.9 (-4.2 to +2.0) | 2.2 | unclear |
+| Cascade | Always cheap | +0.1 pts | +0.8 pts | -0.1 (-0.6 to +0.2) | 0.3 | unclear |
+| Cascade | Always mid | -8.9 pts | -14.3 pts | -4.6 (-12.4 to +3.6) | 5.5 | unclear |
+
+Net gain, in points, is extra pass rate plus 0.3 times the cost saved as a share of always top. A strategy is better when it gains at least 2 points and the interval is above zero. Detectable gain is the smallest true gain that all 467 queries would find 80% of the time, estimated from these results.
+
 ## Threshold sweeps
 
 Descriptive only: these thresholds were not chosen on training data, so the best row here is not a fair result.

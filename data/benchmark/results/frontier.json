@@ -3,6 +3,7 @@
   "test_queries_labeled": 35,
   "test_queries_total": 140,
   "train_queries_labeled": 76,
+  "queries_total": 467,
   "cost_weight": 0.3,
   "points": [
     {
@@ -730,6 +731,112 @@
         "top": 0.8286
       },
       "on_frontier": false
+    }
+  ],
+  "comparisons": [
+    {
+      "candidate": "Router v1",
+      "baseline": "Always cheap",
+      "pass_rate_diff": 0.0631,
+      "cost_diff_vs_top": 0.1723,
+      "net_gain": 0.0114,
+      "net_gain_ci": [
+        -0.0634,
+        0.0828
+      ],
+      "detectable_gain": 0.0518,
+      "reading": "unclear"
+    },
+    {
+      "candidate": "Router v1",
+      "baseline": "Always mid",
+      "pass_rate_diff": -0.027,
+      "cost_diff_vs_top": 0.0218,
+      "net_gain": -0.0336,
+      "net_gain_ci": [
+        -0.0869,
+        0.0172
+      ],
+      "detectable_gain": 0.0365,
+      "reading": "unclear"
+    },
+    {
+      "candidate": "Router v2",
+      "baseline": "Always cheap",
+      "pass_rate_diff": 0.0811,
+      "cost_diff_vs_top": 0.1003,
+      "net_gain": 0.051,
+      "net_gain_ci": [
+        -0.0199,
+        0.12
+      ],
+      "detectable_gain": 0.0479,
+      "reading": "unclear"
+    },
+    {
+      "candidate": "Router v2",
+      "baseline": "Always mid",
+      "pass_rate_diff": -0.009,
+      "cost_diff_vs_top": -0.0501,
+      "net_gain": 0.006,
+      "net_gain_ci": [
+        -0.0147,
+        0.0264
+      ],
+      "detectable_gain": 0.0141,
+      "reading": "unclear"
+    },
+    {
+      "candidate": "Router v3",
+      "baseline": "Always cheap",
+      "pass_rate_diff": 0.064,
+      "cost_diff_vs_top": 0.0947,
+      "net_gain": 0.0356,
+      "net_gain_ci": [
+        -0.0245,
+        0.0953
+      ],
+      "detectable_gain": 0.0417,
+      "reading": "unclear"
+    },
+    {
+      "candidate": "Router v3",
+      "baseline": "Always mid",
+      "pass_rate_diff": -0.0261,
+      "cost_diff_vs_top": -0.0558,
+      "net_gain": -0.0094,
+      "net_gain_ci": [
+        -0.0416,
+        0.0196
+      ],
+      "detectable_gain": 0.0218,
+      "reading": "unclear"
+    },
+    {
+      "candidate": "Cascade",
+      "baseline": "Always cheap",
+      "pass_rate_diff": 0.0009,
+      "cost_diff_vs_top": 0.0076,
+      "net_gain": -0.0014,
+      "net_gain_ci": [
+        -0.0063,
+        0.002
+      ],
+      "detectable_gain": 0.0029,
+      "reading": "unclear"
+    },
+    {
+      "candidate": "Cascade",
+      "baseline": "Always mid",
+      "pass_rate_diff": -0.0892,
+      "cost_diff_vs_top": -0.1428,
+      "net_gain": -0.0463,
+      "net_gain_ci": [
+        -0.1245,
+        0.0356
+      ],
+      "detectable_gain": 0.0546,
+      "reading": "unclear"
     }
   ]
 }
