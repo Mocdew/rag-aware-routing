@@ -113,7 +113,7 @@ The retrieval and scoring problems were left unfixed in this run on purpose. Fix
 2. Use a judge that is not one of the models being tested, and have a person check a sample of its scores.
 3. Retrieve the needed text more often. The fixes below help only a little.
 4. Add more questions that only a stronger model can answer.
-5. Compare each router directly with always mid and always cheap, and decide in advance what size of gain would count.
+5. Judge the routers on every labeled question, with a [rule set in advance](#how-v2-will-be-judged).
 
 ## The second run (v2)
 
@@ -159,6 +159,29 @@ uv run rag-router label --wait
 Each model has its own quota, so expect about 5 days in total. Using the top model as judge would take about 8. The estimate uses v1 answer lengths and Groq's [free limits](https://console.groq.com/docs/rate-limits) in December 2026: 100 requests and 200,000 tokens per model per day. Your account's limits may differ.
 
 **Results stay apart.** `label` always writes to `data/benchmark/runs/v2/`, never to v1. Add `--run v2` to `train`, `evaluate` and `frontier` to use the new labels. Their output goes to `data/models/v2/` and `data/benchmark/results/v2/`.
+
+### How v2 will be judged
+
+This rule was set on 28 December 2026, before any v2 question was labeled. It should not change once labeling starts.
+
+- **Every question counts.** All 467 questions are scored by cross-validation, not only the 140 test questions. Each one is routed by routers trained and tuned without it, or any question from the same source passage or set of documents. Results are averaged over 10 random ways of dividing the questions, because on v1 a single one could shift the net gain by about 3 points.
+- **Net gain** combines quality and cost in one number: extra pass rate, plus 0.3 times the cost saved as a share of always top. The routers' thresholds are tuned with the same 0.3 weight.
+- **Better** means a net gain of at least 2 points, with the whole 95% interval above zero.
+- **A router pays off** only if it is better than both always cheap and always mid. `frontier` gives no verdict until all 467 questions are labeled.
+- Intervals treat questions that share a source as one unit, because they tend to pass or fail together.
+
+This judges the way the routers are trained, not one saved router. The intervals do not fully cover the luck of which questions the routers were trained on, so treat a narrow win with care. The 140 test questions still give the pass rates and costs in the main results.
+
+**The same calculation on v1's 111 labeled questions** finds no clear gain or loss for any strategy:
+
+| Router v3 against | Net gain | 95% interval |
+| :--- | ---: | ---: |
+| Always cheap | +3.6 points | -2.5 to +9.5 |
+| Always mid | -0.9 points | -4.2 to +2.0 |
+
+The [full table](../data/benchmark/results/frontier.md#against-the-simple-choices) covers every strategy.
+
+**What v2 can find.** Judging by how much the v1 results vary, 467 questions would detect a true gain for v3 of about 4 points over always cheap and 2 over always mid, 80% of the time. On the same 111 questions, perfect routing gained 12 and 8 points. Smaller gains would probably read as unclear. These are rough estimates from a small sample.
 
 ## Reproduce it offline
 

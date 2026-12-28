@@ -49,6 +49,12 @@ COSTS = (1.0, 2.0, 10.0)
 SVG = "{http://www.w3.org/2000/svg}"
 
 
+@pytest.fixture(autouse=True)
+def _one_fold_assignment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Repeats only steady the comparison, and are slow."""
+    monkeypatch.setattr(frontier, "CV_REPEATS", 1)
+
+
 def _retrieval(query: str, score: float = 0.8) -> RetrievalResult:
     chunk = DocumentChunk(chunk_id="d#0", doc_id="d", title="Doc", text=f"Text {score}")
     chunks = [ScoredChunk(chunk=chunk, score=score, rank=1)]
@@ -238,7 +244,7 @@ def test_cascade_threshold_is_tuned_on_training_rows(
     models = tmp_path / "models"
     v3.save(models)
 
-    paths = {"total": 10, "run_dir": tmp_path, "models_dir": models}
+    paths = {"total": 10, "train_total": 20, "run_dir": tmp_path, "models_dir": models}
     report = build_frontier(test, train, **paths)
     assert tuned_cascade_threshold(report) == 0.45
     assert tuned_cascade_threshold(build_frontier(test, test, **paths)) == 0.0
@@ -256,6 +262,7 @@ def test_svg_is_valid_and_escaped() -> None:
         _point(0.0, 1.0, strategy="cascade", label="Cascade @ 0.70", threshold=0.7, tuned=True),
     ]
     counts = {"test_queries_labeled": 5, "test_queries_total": 5, "train_queries_labeled": 5}
+    counts["queries_total"] = 10
     for dry_run in (True, False):
         report = FrontierReport(dry_run=dry_run, cost_weight=0.3, points=points, **counts)
         svg = render_svg(report)

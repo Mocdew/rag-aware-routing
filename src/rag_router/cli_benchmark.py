@@ -14,8 +14,11 @@ from rag_router.config import EMBEDDING_BACKENDS, Settings
 from rag_router.dataset import BenchmarkItem, BenchmarkPaths, QueryKind, build_benchmark
 from rag_router.dataset.build import RUN_DIRS
 from rag_router.eval.frontier import (
+    COMPARISON_COLUMNS,
     FRONTIER_COLUMNS,
+    baseline_verdict,
     build_frontier,
+    comparison_row,
     operating_points,
     point_row,
     save_frontier,
@@ -304,12 +307,15 @@ def cmd_evaluate(args: argparse.Namespace) -> int:
 
 def cmd_frontier(args: argparse.Namespace) -> int:
     test_rows, total = _load_labeled(args, "test")
-    train_rows, _ = _load_labeled(args, "train")
+    train_rows, train_total = _load_labeled(args, "train")
+    if test_rows and train_rows:
+        console.print("Retraining the routers on many splits. This takes a few minutes...")
     try:
         report = build_frontier(
             test_rows,
             train_rows,
             total=total,
+            train_total=train_total,
             run_dir=_paths(args).runs(args.run, dry_run=args.dry_run),
             models_dir=_models_dir(args),
             cost_weight=args.cost_weight,
@@ -333,6 +339,13 @@ def cmd_frontier(args: argparse.Namespace) -> int:
     for point in operating_points(report):
         table.add_row(*point_row(point))
     console.print(table)
+    versus = Table(title=f"Cross-validated on {len(train_rows) + len(test_rows)} queries (net gain in points)")
+    for column in COMPARISON_COLUMNS:
+        versus.add_column(column)
+    for comparison in report.comparisons:
+        versus.add_row(*comparison_row(comparison))
+    console.print(versus)
+    console.print(baseline_verdict(report), highlight=False)
     threshold = tuned_cascade_threshold(report)
     console.print(
         f"Cascade threshold tuned on {len(train_rows)} training queries: "

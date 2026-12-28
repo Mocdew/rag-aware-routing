@@ -150,8 +150,12 @@ class RAGAwareRouter:
         query_router: QueryMLRouter,
         v2_oof_proba: np.ndarray,
         cost_weight: float = DEFAULT_COST_WEIGHT,
+        diagnostics: bool = True,
     ) -> tuple[RAGAwareRouter, CVMetrics]:
-        """Choose the model family by CV log loss, then run the ablation with that family."""
+        """Choose the model family by CV log loss, then run the ablation with that family.
+
+        `diagnostics=False` skips the ablation and feature importance, which do not affect routing.
+        """
         require_enough(examples)
         x = feature_matrix(
             [ex.query for ex in examples], [ex.features for ex in examples], v2_oof_proba
@@ -169,7 +173,7 @@ class RAGAwareRouter:
                 examples,
                 cost_weight,
             )
-            for label, names in ABLATIONS.items()
+            for label, names in (ABLATIONS.items() if diagnostics else ())
         }
         metadata = {
             "model_family": best,
@@ -179,7 +183,9 @@ class RAGAwareRouter:
             "cv": metrics.__dict__,
             "cv_by_family": {k: v.__dict__ for k, v in family_metrics.items()},
             "ablation": {k: v.__dict__ for k, v in ablation.items()},
-            "permutation_importance": permutation_importance(make_model, x, examples),
+            "permutation_importance": (
+                permutation_importance(make_model, x, examples) if diagnostics else {}
+            ),
         }
         model = fit_classifier(make_model, x, labels_of(examples))
         return cls(model, query_router, metrics.threshold, metadata), metrics
